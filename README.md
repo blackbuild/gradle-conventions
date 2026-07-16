@@ -1,0 +1,9 @@
+# Gradle Conventions
+
+This repository owns versioned, tested, and published Gradle convention plugins shared by related libraries. Its anticipated scope includes multi-Groovy source-set and test-lane conventions; shared testing and compatibility-lane behavior; publishing, signing, release, and deployment conventions; documentation/Javadoc conventions where genuinely common; and small, stable plugin interfaces with repository-specific configuration rather than copied build scripts.
+
+The repository has an independent versioning, compatibility-test, changelog, and controlled downstream-upgrade lifecycle. It may be consumed as a normal versioned Gradle dependency.
+
+Governance policy and agent-skill synchronization belongs in [blackbuild/engineering-baseline](https://github.com/blackbuild/engineering-baseline). This repository may use versioned reusable GitHub workflows where appropriate, but workflow reuse does not move governance ownership here.
+
+See [ADR 0001: Publish shared Gradle convention plugins](docs/adr/0001-publish-shared-gradle-convention-plugins.md).
