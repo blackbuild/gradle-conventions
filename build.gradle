@@ -1,0 +1,65 @@
+plugins {
+    id "java-gradle-plugin"
+}
+
+group = "com.blackbuild.gradle.conventions"
+version = "0.0.0-SNAPSHOT"
+
+repositories {
+    mavenCentral()
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+}
+
+dependencies {
+    testImplementation(platform("org.junit:junit-bom:5.13.4"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+}
+
+testing {
+    suites {
+        test {
+            useJUnitJupiter()
+        }
+    }
+}
+
+tasks.named("test", Test) {
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+def testOnJava17 = tasks.register("testOnJava17", Test) {
+    description = "Runs the functional test suite on Java 17."
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(17)
+    }
+    useJUnitPlatform()
+    shouldRunAfter(tasks.named("test"))
+}
+
+tasks.named("check") {
+    dependsOn(testOnJava17)
+}
+
+gradlePlugin {
+    plugins {
+        tracer {
+            id = "com.blackbuild.gradle-conventions.tracer"
+            implementationClass = "com.blackbuild.gradle.conventions.tracer.ConventionTracerPlugin"
+        }
+    }
+}
