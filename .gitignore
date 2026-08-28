@@ -1,0 +1,16 @@
+# Eclipse
+/.project
+/.classpath
+/.settings/
+
+# Gradle
+.gradle/
+build/
+/*/build/
+
+# IntelliJ IDEA
+*.iml
+/.idea/
+/out/
+
+.DS_Store
