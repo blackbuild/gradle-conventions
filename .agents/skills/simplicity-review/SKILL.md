@@ -1,6 +1,6 @@
 ---
 name: simplicity-review
-description: Independently review a bounded Gradle Conventions change for unnecessary complexity while preserving accepted requirements and fixed invariants. Use only when a coordinator explicitly adds this optional review axis; it does not replace Standards or Spec review.
+description: Independently review a substantive Gradle Conventions change for unnecessary complexity while preserving accepted requirements and fixed invariants. This is the default review axis for substantive changes; recorded exemptions are allowed and it does not replace Standards or Spec review.
 license: MIT; see LICENSE.txt.
 ---
 
@@ -27,6 +27,6 @@ Report only reviewable findings:
 
 End with a disposition that separates safe simplifications, justified complexity, and decision stops. A clean review may say `Lean already. Ship.` after retaining material `keep` findings.
 
-This skill is an optional independent axis. Follow the exact-head, no-priming, receipt, and reconciliation rules in [the local policy](../../../docs/agents/simplicity-reviews.md). Do not apply fixes during this review.
+This skill is the default independent axis for substantive changes. A coordinator may record a proportionate exemption under [the local policy](../../../docs/agents/simplicity-reviews.md). Follow its exact-head, no-priming, receipt, and reconciliation rules. Do not apply fixes during this review; findings enter later normal consideration.
 
 > Adapted for Gradle Conventions from Engineering Baseline's `simplicity-review` package delivered by [blackbuild/engineering-baseline#22](https://github.com/blackbuild/engineering-baseline/pull/22), itself a scoped MIT-attributed adaptation of Dietrich Gebert's Ponytail and Ponytail Review guidance. It is not an upstream Ponytail import or an always-active review mode. See [LICENSE.txt](LICENSE.txt) and the policy provenance record.
