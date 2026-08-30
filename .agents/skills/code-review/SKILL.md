@@ -5,6 +5,8 @@ description: Review the changes since a fixed point (commit, branch, tag, or mer
 
 > Adapted from KlumAST `.agents/skills/code-review/SKILL.md` at revision `c19614f1ca154e9db7dabf49bef7c6538110d0f2`. The missing setup dependency is replaced by repository-native guidance; the Standards and Spec axes remain intentionally separate.
 
+This skill deliberately runs only those two axes. When a coordinator explicitly requests the optional independent Simplicity axis, use [`simplicity-review`](../simplicity-review/SKILL.md) under [the local policy](../../../docs/agents/simplicity-reviews.md) as a separate, unprimed pass on the same exact head; do not fold it into either report.
+
 Two-axis review of the diff between `HEAD` and a fixed point the user supplies:
 
 - **Standards** — does the code conform to this repo's documented coding standards?
