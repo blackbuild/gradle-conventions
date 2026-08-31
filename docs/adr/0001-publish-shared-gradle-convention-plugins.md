@@ -5,7 +5,7 @@
 
 ## Context
 
-Related libraries need common build behavior, but copied build scripts drift and make upgrades opaque. This repository should provide small, stable, published convention plugins with a deliberate compatibility lifecycle. The concrete multi-Groovy design is explicitly deferred to the investigation tracked by [klum-ast#455](https://github.com/klum-dsl/klum-ast/issues/455).
+Related libraries need common build behavior, but copied build scripts drift and make upgrades opaque. This repository should provide small, stable, published convention plugins with a deliberate compatibility lifecycle. The multi-Groovy investigation tracked by [klum-ast#455](https://github.com/klum-dsl/klum-ast/issues/455) is complete; its first proposed extraction seam is recorded in [ADR 0002](0002-first-multi-groovy-convention-plugin.md).
 
 ## Decision
 
@@ -21,4 +21,4 @@ Every plugin should have functional coverage, including Gradle TestKit tests whe
 
 ## Consequences and deferrals
 
-Consumers get reusable behavior with a clear release boundary, while this repository must maintain API stability, compatibility evidence, and migration notes. The initial design must inventory the three existing builds, reconcile findings with [klum-ast#455](https://github.com/klum-dsl/klum-ast/issues/455), and propose the smallest useful plugin family. No concrete multi-Groovy implementation or exact plugin-ID scheme is selected by this ADR.
+Consumers get reusable behavior with a clear release boundary, while this repository must maintain API stability, compatibility evidence, and migration notes. The initial design must inventory the three existing builds, reconcile findings with [klum-ast#455](https://github.com/klum-dsl/klum-ast/issues/455), and propose the smallest useful plugin family. [ADR 0002](0002-first-multi-groovy-convention-plugin.md) supplies that proposal while still deferring implementation and the exact plugin-ID scheme.
