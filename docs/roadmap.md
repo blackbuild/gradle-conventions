@@ -12,3 +12,10 @@ The following Baseline-owned prerequisites must be accepted before Conventions i
 ## First Conventions tracer
 
 After those prerequisites are accepted, admit one tiny binary Gradle plugin and one Gradle TestKit fixture that exercises its public plugin application seam. The tracer has no credential handling, publication, workflow change, or adapter rollout. Its purpose is to prove the local implementation-and-fixture path, not to select a product family or release a plugin.
+
+## Multi-Groovy planning evidence
+
+The proposed [first multi-Groovy convention-plugin seam](adr/0002-first-multi-groovy-convention-plugin.md) records the
+evidence-led product design related to issue #1. It does not admit its implementation, publication, or adapter rollout;
+those remain subject to the ownership and prerequisite boundaries above and to the Gradle-9 readiness decision in issue
+#4.
