@@ -152,6 +152,10 @@ The plugin accepts a deliberately narrow branch grammar:
 - every other named branch is a development-only feature or bug branch. Its branch name is retained in a normalized
   artifact suffix, while its release line is derived from its first-parent ancestry.
 
+Branch normalization is a compatibility rule: lowercase the name, replace each maximal run of non-alphanumeric
+characters with one `-`, trim leading and trailing `-`, and reject an empty result. The full SHA remains in the value, so
+normalization is for readable identity rather than a uniqueness mechanism.
+
 The property `release.version` may supply one exact `X.Y.Z` or `X.Y.Z-rc.N` value, where all numeric identifiers are
 canonical decimal values and `N >= 1`. It is accepted only on `main` or on a matching `release/<major>.<minor>.x` branch;
 it cannot turn a feature branch, an incompatible line, or a detached checkout into a release-capable identity.
@@ -189,10 +193,10 @@ build metadata. The normalized branch portion gives separately developed artifac
 full SHA keeps the value immutable and collision-resistant. A tag at HEAD therefore still produces a development value;
 a tag never silently turns an ordinary build into an exact public version.
 
-The handover calculation is pure. `dev` returns that development value, `candidate` returns the next RC in the resolved
-line, and `final` returns the resolved line's final value only when the branch's first-parent state proves the required
-candidate progression. The exact candidate/final progression and its fixture examples are implementation-admission
-requirements; the task does not make a calculated value publishable.
+The handover calculation is pure. `dev` returns that development value and `candidate` returns the next RC in the
+resolved line. `final` returns `X.Y.Z` only when the latest matching canonical tag on the branch's first-parent path is
+an RC for exactly that core; without such an RC it fails rather than inventing a final. The task does not make a
+calculated value publishable.
 
 ### Observable outputs
 
@@ -245,7 +249,10 @@ classes:
 | Final `v1.2.3`, RC `v1.3.0-rc.2`, then one commit on `main` | All projects report a `1.3.0`-line development value. |
 | `release/1.2.x`, final `v1.2.3`, then two commits | All projects report a `1.2.4`-line development value. |
 | Named `feature/improve-docs` from a resolvable line | The version contains the normalized feature identity and that line's development core. |
+| Named `Feature/Improve__Docs` | Its feature identity is exactly `feature-improve-docs`; punctuation normalization cannot change the SHA-based uniqueness guarantee. |
 | `main` with `v1.1.0-rc.5` on its first-parent history, merging a side branch tagged `v1.0.1` | `printReleaseVersion -Prelease.mode=candidate --quiet` prints `1.1.0-rc.6`. |
+| Matching `v1.1.0-rc.5` as the latest first-parent tag | `printReleaseVersion -Prelease.mode=final --quiet` prints `1.1.0`. |
+| No matching RC as the latest first-parent tag | `printReleaseVersion -Prelease.mode=final --quiet` fails without printing a final value. |
 | Candidate/final handover request on a feature branch or mismatching maintenance line | Configuration fails before it prints a version. |
 | HEAD tagged `v1.3.0-rc.3` on the matching line | Ordinary mode reports a development value, never the exact RC. |
 | HEAD tagged `v1.3.0` on `main` | Ordinary mode reports a `1.4.0`-line development value, never the exact final. |
@@ -323,6 +330,10 @@ unambiguous first-parent ancestry; first-parent tags, not nearest graph tags, de
 detached checkout fails before any Gradle task or named version is available. This means adapters that use detached or
 shallow ordinary CI must change those inputs during separately authorized adoption. The evidence supports this
 fail-closed choice; silently retaining incomplete-history or detached calculation would defeat the contract.
+
+The maintainer has also accepted two output rules: feature/bug branch normalization is lowercase ASCII-alphanumeric
+segments separated by one dash, and `final` handover requires the latest matching first-parent tag to be an RC for the
+same core. These rules are TestKit compatibility behavior, not release authorization.
 
 After that decision, implementation still waits for:
 
