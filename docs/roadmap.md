@@ -19,3 +19,11 @@ The proposed [first multi-Groovy convention-plugin seam](adr/0002-first-multi-gr
 evidence-led product design related to issue #1. It does not admit its implementation, publication, or adapter rollout;
 those remain subject to the ownership and prerequisite boundaries above and to the Gradle-9 readiness decision in issue
 #4.
+
+## Project-version planning evidence
+
+The proposed [credentials-free project-version convention seam](adr/0003-credentials-free-project-version-convention.md)
+records the read-only inventory and fixture-first design related to issue #8. It proposes only deterministic assignment
+of one project version from an exact override or complete local Git metadata. Release authorization, tagging,
+publication, workflows, credentials, registries, and adapter rollout remain outside the module and outside this design's
+authority. Implementation still requires the Baseline admission contract and issue #4's Gradle-version decision.
