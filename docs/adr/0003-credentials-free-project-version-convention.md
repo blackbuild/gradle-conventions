@@ -248,8 +248,7 @@ classes:
 | Final `v1.2.3`, then two commits on `main` | All projects report a `1.3.0`-line development value. |
 | Final `v1.2.3`, RC `v1.3.0-rc.2`, then one commit on `main` | All projects report a `1.3.0`-line development value. |
 | `release/1.2.x`, final `v1.2.3`, then two commits | All projects report a `1.2.4`-line development value. |
-| Named `feature/improve-docs` from a resolvable line | The version contains the normalized feature identity and that line's development core. |
-| Named `Feature/Improve__Docs` | Its feature identity is exactly `feature-improve-docs`; punctuation normalization cannot change the SHA-based uniqueness guarantee. |
+| Named `Feature/Improve__Docs` from a resolvable line | The version contains exactly `feature-improve-docs` and that line's development core; punctuation normalization cannot change the SHA-based uniqueness guarantee. |
 | `main` with `v1.1.0-rc.5` on its first-parent history, merging a side branch tagged `v1.0.1` | `printReleaseVersion -Prelease.mode=candidate --quiet` prints `1.1.0-rc.6`. |
 | Matching `v1.1.0-rc.5` as the latest first-parent tag | `printReleaseVersion -Prelease.mode=final --quiet` prints `1.1.0`. |
 | No matching RC as the latest first-parent tag | `printReleaseVersion -Prelease.mode=final --quiet` fails without printing a final value. |
