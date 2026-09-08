@@ -147,7 +147,7 @@ version strategies have no evidenced second use and are excluded.
 Exact mode validates and returns the supplied value unchanged.
 
 Development mode selects the nearest reachable canonical version tag by shortest commit-graph distance. A distance tie
-selects the highest SemVer precedence, then the lexically smallest tag name. The target core version is:
+selects the highest SemVer precedence. Canonical tag names are unique for a SemVer value. The target core version is:
 
 - `0.1.0` when no canonical version tag is reachable;
 - the nearest-any tag's `X.Y.Z` core when that tag is an RC whose core is greater than the nearest final tag; or
@@ -166,8 +166,7 @@ development string deterministic and branch-independent.
 ### Observable outputs
 
 - Root `project.version` is a string containing the calculated value.
-- Every current and later-created subproject receives exactly the same value before its publication or archive metadata
-  is finalized.
+- Every subproject receives exactly the same value before its publication or archive metadata is finalized.
 - The plugin adds no task, extension, configuration, repository, publication, signing rule, status value, or outgoing
   artifact.
 - A successful configuration writes no file and changes no Git object, ref, index, config, or remote state.
@@ -219,7 +218,6 @@ classes:
 | Valid exact final or RC override | The exact value is used in root and subprojects, including a source directory without `.git`. |
 | Empty/invalid override, shallow clone, no Git, unborn HEAD, or unreadable graph | Configuration fails with the documented actionable category and no fallback version. |
 | Subproject application | Configuration fails and directs application to the root project. |
-| Subproject created after root application | It receives the root's exact calculated string before archive/publication metadata is queried. |
 
 ### Explicit no-side-effect assertions
 
@@ -253,9 +251,9 @@ Adapter migration is deliberately not transparent:
 | Consumer | Required owner-local decision before adoption |
 | --- | --- |
 | KlumAST | Replace only version assignment. Keep protected exact-version, stage, source-line, documentation, authorization, publication, and manual-tag records local. Its full-history CI is compatible with development inference. |
-| KlumCast | Replace version assignment only after the owner replaces Nebula `candidate`/`final` tag-and-push use with an explicitly authorized local mechanism. Keep all release tasks and guards local. Change shallow ordinary CI to full history or supply an exact non-release input through a separately designed adapter policy. |
-| AnnoDocimal | Preserve protected `release.version` mapping and every publication/rehearsal guard. Change shallow ordinary CI to full history or an explicitly owned input before removing Nebula. |
-| jenkins-groovy-lib-utils | First establish a repository-owned release contract and verify whether any unpublished consumer depends on Nebula 17 task names or inferred strings. Change shallow CI or provide an owned input. Do not infer release authority from existing tags. |
+| KlumCast | Replace version assignment only after the owner replaces Nebula `candidate`/`final` tag-and-push use with an explicitly authorized local mechanism. Keep all release tasks and guards local. Change shallow ordinary CI to full history. |
+| AnnoDocimal | Preserve protected `release.version` mapping and every publication/rehearsal guard. Change shallow ordinary CI to full history before removing Nebula. |
+| jenkins-groovy-lib-utils | First establish a repository-owned release contract and verify whether any unpublished consumer depends on Nebula 17 task names or inferred strings. Change shallow CI to full history. Do not infer release authority from existing tags. |
 
 Each adapter pins an exact convention-suite version, proves its publication/archive metadata parity locally, and removes
 Nebula only in the same green adapter change. Reverting that adapter commit is the rollback path. Each rollout remains a
