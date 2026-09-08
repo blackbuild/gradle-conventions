@@ -150,7 +150,7 @@ The plugin accepts a deliberately narrow branch grammar:
 - `main` is the main development line;
 - `release/<major>.<minor>.x` is a maintenance line; and
 - every other named branch is a development-only feature or bug branch. Its branch name is retained in a normalized
-  artifact suffix, while its release line is derived from its first-parent ancestry.
+  artifact suffix, while its release line is derived from a named line-branch fork point as defined below.
 
 Branch normalization is a compatibility rule: lowercase the name, replace each maximal run of non-alphanumeric
 characters with one `-`, trim leading and trailing `-`, and reject an empty result. The full SHA remains in the value, so
@@ -163,29 +163,34 @@ it cannot turn a feature branch, an incompatible line, or a detached checkout in
 In its ordinary development mode, the project root must be a non-shallow local Git worktree on a named branch with at
 least one commit. Inputs are the symbolic branch name, full HEAD SHA, canonical tags named `vX.Y.Z` or
 `vX.Y.Z-rc.N` on the relevant first-parent history, first-parent distance, and whether tracked or untracked files make
-the worktree dirty. A feature or bug branch whose lineage cannot be resolved to exactly one compatible line fails rather
-than borrowing an arbitrary tag from a merged side branch.
+the worktree dirty. For a feature or bug branch, the resolver examines the local `main` and `release/*` branch refs. A
+candidate line must have a merge base with `HEAD` that lies on the feature branch's first-parent path. The source line is
+the candidate with the uniquely shortest first-parent distance from `HEAD` to that merge base. No candidate or a tied
+distance fails configuration; a tag from a merged side branch cannot establish the line. Tags for the feature version
+are then selected only from the source line's first-parent history at or before that merge base.
 
 The one handover task takes `release.mode=dev`, `candidate`, or `final` through Gradle's normal property mechanism and
 writes exactly the resolved version to standard output under `--quiet`. It neither changes `project.version` away from
 the ordinary mode nor records, tags, publishes, signs, pushes, or authorizes anything. `candidate` and `final` are
-available only on `main` and matching maintenance branches.
+available only on `main` and matching maintenance branches. Supplying both `release.version` and `release.mode` is an
+ambiguous request and fails configuration; the query is always a Git-derived calculation, never an exact-value echo.
 
 No extension, environment variable, remote name, credential, registry, clock, network result, custom Git root, custom
 tag pattern, arbitrary prerelease channel, or pluggable version strategy is part of the interface.
 
 ### Calculation
 
-The version resolver follows the first-parent path from `HEAD`; a tag reachable only through a merge's second parent is
-not a candidate. It considers canonical tags in the branch's resolved line only. This is the decisive difference from
+The version resolver follows only first-parent history. For `main` and release branches, it starts at `HEAD`; for a
+feature or bug branch, it starts at the resolved source-line fork point. A tag reachable only through a merge's second
+parent is not a candidate. It considers canonical tags in the resolved line only. This is the decisive difference from
 Nebula's nearest-graph behavior: if `main` contains `v1.1.0-rc.5` on its first-parent path and receives a merge whose
 side branch carries `v1.0.1`, the next `main` candidate is `1.1.0-rc.6`, not `1.1.0-rc.1`.
 
 For `main`, a selected RC continues its core; a selected final starts the next minor core. For
 `release/<major>.<minor>.x`, the branch-declared line is authoritative: a selected final starts its next patch core and a
 selected RC continues that core. A selected tag or exact input outside that line is a configuration failure. A feature
-or bug branch is development-only and inherits the one compatible line identified by its first-parent ancestry; ambiguous
-or absent lineage is a failure, not a fallback strategy.
+or bug branch is development-only and inherits the one compatible line identified by its unique nearest line-branch fork
+point; ambiguous or absent lineage is a failure, not a fallback strategy.
 
 For a clean named feature or bug branch, the development value is
 `<core>-dev.<normalized-branch>.<distance>+<full-lowercase-head-sha>`; a dirty worktree adds `.uncommitted` before the
@@ -225,7 +230,7 @@ interface.
 | Missing Git repository or unborn HEAD | Fail configuration with a diagnostic requiring a committed, named Git worktree. |
 | Partial/corrupt graph or failed read-only Git command | Fail configuration with the failed input category and safe command name; do not print command environment or repository contents. |
 | Malformed unrelated tags | Ignore them. Only the two canonical tag forms enter calculation. |
-| Ambiguous feature/bug-line ancestry or canonical tags that disagree with a declared release line | Fail configuration with the branch and conflicting line facts. |
+| No unique nearest first-parent feature/bug fork point, or canonical tags that disagree with a declared release line | Fail configuration with the branch and conflicting line facts. |
 
 The implementation uses an allowlist of read-only Git commands through Gradle's process/provider facilities. It does not
 invoke a shell. Any non-zero or unparsable result fails rather than substituting a synthetic version. Adding JGit or an
@@ -248,7 +253,9 @@ classes:
 | Final `v1.2.3`, then two commits on `main` | All projects report a `1.3.0`-line development value. |
 | Final `v1.2.3`, RC `v1.3.0-rc.2`, then one commit on `main` | All projects report a `1.3.0`-line development value. |
 | `release/1.2.x`, final `v1.2.3`, then two commits | All projects report a `1.2.4`-line development value. |
-| Named `Feature/Improve__Docs` from a resolvable line | The version contains exactly `feature-improve-docs` and that line's development core; punctuation normalization cannot change the SHA-based uniqueness guarantee. |
+| Named `Feature/Improve__Docs` forked from `main` after `v1.2.3` | The version contains exactly `feature-improve-docs` and the `1.3.0` development core; punctuation normalization cannot change the SHA-based uniqueness guarantee. |
+| Named bug branch forked from `release/1.2.x` after `v1.2.3` | The version has the `1.2.4` development core and the normalized bug identity. |
+| Named feature branch equally near to two local line-branch fork points | Configuration fails instead of selecting one line or using a side-branch tag. |
 | `main` with `v1.1.0-rc.5` on its first-parent history, merging a side branch tagged `v1.0.1` | `printReleaseVersion -Prelease.mode=candidate --quiet` prints `1.1.0-rc.6`. |
 | Matching `v1.1.0-rc.5` as the latest first-parent tag | `printReleaseVersion -Prelease.mode=final --quiet` prints `1.1.0`. |
 | No matching RC as the latest first-parent tag | `printReleaseVersion -Prelease.mode=final --quiet` fails without printing a final value. |
@@ -258,6 +265,7 @@ classes:
 | Detached full-history checkout, with or without exact property | Configuration fails before a task or named version is available. |
 | Dirty tracked file and new untracked file | Both states report `.uncommitted`; restoring the tree restores the clean value. |
 | Valid exact final or RC override on a matching named line | The exact value is used in root and subprojects. |
+| `release.version` and `release.mode` supplied together | Configuration fails as an ambiguous exact-versus-query request. |
 | Empty/invalid override, detached checkout, shallow clone, no Git, unborn HEAD, incompatible branch, or unreadable graph | Configuration fails with the documented actionable category and no fallback version. |
 | Subproject application | Configuration fails and directs application to the root project. |
 
@@ -325,14 +333,16 @@ detached-checkout rejection. Repositories must not claim a drop-in plugin substi
 
 The maintainer has accepted the branch-aware development contract: natural feature and bug branch names are retained in
 development artifacts; `main` and `release/<major>.<minor>.x` determine release lines; feature/bug lines come only from
-unambiguous first-parent ancestry; first-parent tags, not nearest graph tags, determine candidate progression; and a
+the unique nearest first-parent fork point of a local named line branch; first-parent tags, not nearest graph tags,
+determine candidate progression; and a
 detached checkout fails before any Gradle task or named version is available. This means adapters that use detached or
 shallow ordinary CI must change those inputs during separately authorized adoption. The evidence supports this
 fail-closed choice; silently retaining incomplete-history or detached calculation would defeat the contract.
 
 The maintainer has also accepted two output rules: feature/bug branch normalization is lowercase ASCII-alphanumeric
 segments separated by one dash, and `final` handover requires the latest matching first-parent tag to be an RC for the
-same core. These rules are TestKit compatibility behavior, not release authorization.
+same core. A feature/bug line comes from its unique nearest local named line-branch fork point, and an exact override
+cannot be combined with a handover mode. These rules are TestKit compatibility behavior, not release authorization.
 
 After that decision, implementation still waits for:
 
