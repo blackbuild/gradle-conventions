@@ -9,15 +9,16 @@
 ## Outcome
 
 The credentials-free version convention should be one deep binary Gradle plugin in the Gradle Conventions suite. Its
-entire interface is one optional, existing Gradle property, `release.version`, plus local Git state when that property is
-absent. Its only observable product behavior is assigning one identical `project.version` to the root project and every
-subproject. It registers no tasks and exposes no release-lifecycle extension.
+small interface is one optional exact-version property, `release.version`, local Git state, and one read-only handover
+task, provisionally named `printReleaseVersion`. Its ordinary observable behavior is assigning one identical
+development `project.version` to the root project and every subproject. The handover task prints the calculated version
+for a requested `dev`, `candidate`, or `final` mode and performs no release operation.
 
-An exact `release.version` is accepted only as `X.Y.Z` or `X.Y.Z-rc.N` with `N >= 1`. Without that input, the plugin
-derives a development version from complete, local, reachable Git history. It never treats a tag as release
-authorization: even at a tagged commit, an ordinary build remains a development build unless the caller supplies the
-exact version. This matches the current protected flows, where artifact publication receives an exact version before a
-maintainer creates the tag.
+An exact `release.version` is accepted only as `X.Y.Z` or `X.Y.Z-rc.N` with `N >= 1`, on a named compatible line branch.
+Without that input, the plugin derives a development version from complete, local, first-parent Git history and the
+named branch. It never treats a tag as release authorization: the task is a calculation handover, not a publishing or
+tagging command. This matches the current protected flows, where a repository-owned flow decides whether to publish or
+create a tag.
 
 The module is incapable by construction of creating tags or commits, pushing or fetching, contacting a remote, reading
 credentials, publishing, signing, selecting a registry, registering release tasks, or orchestrating a workflow. Those
@@ -44,8 +45,8 @@ The 19.0.6 implementation was inspected at upstream commit
 which is both the `v19.0.6` tag target and the full change recorded in the published artifact manifest. The older 17.1.0
 dependency used by jenkins-groovy-lib-utils is pinned by upstream tag
 [`f6791d1`](https://github.com/nebula-plugins/nebula-release-plugin/commit/f6791d1e9886d42c690c73279de784eddcdedf5e).
-The proposed contract below retains only behavior evidenced in the four consumers; it is not a compatibility wrapper for
-either Nebula version.
+The proposed contract below retains only behavior evidenced in those four consumers and the explicitly bounded
+Agronomist adoption candidate below; it is not a compatibility wrapper for either Nebula version.
 
 Tracker state was also refreshed. Gradle Conventions #8 is open and owns this design. KlumAST
 [#488](https://github.com/klum-dsl/klum-ast/issues/488) and KlumCast
@@ -63,7 +64,22 @@ release contract. These states do not authorize implementation or rollout.
 | AnnoDocimal | Root `project.version` and every publication must equal exact `-Prelease.version` for a protected run; the same value feeds local consumer and rehearsal evidence. | Publication, public proof, and repository-owned documentation gates precede manual creation of the annotated `v<version>` tag and GitHub Release. | Most ordinary CI jobs use the shallow checkout default; the Sonar job and protected release use full history. Protected guards reject malformed or mismatched identity, dirty/composite state, non-current source, used public identity, and missing authorization. |
 | jenkins-groovy-lib-utils | Nebula supplies the project version and that value becomes artifact/plugin-marker metadata. No source or tracker evidence asserts a particular development-version string. | The repository has annotated final and RC tags, but its inspected source contains no release workflow or current runbook defining who creates them or when. | CI uses the checkout action's shallow default and simply runs `build`. It therefore tolerates Nebula calculating from incomplete local history; that is evidence of permissiveness, not evidence that the resulting shallow-clone version is correct. |
 
-Across all four repositories, the supported shared need is smaller than Nebula Release:
+### Potential adopter: Agronomist
+
+[Agronomist PR #203](https://github.com/blackbuild/agronomist/pull/203), at
+[`8c571a0`](https://github.com/blackbuild/agronomist/commit/8c571a0e789199c4335ab707f70b5714b723c91f), is a deliberately
+local provisional version-provider seam. It assigns every Gradle project
+`0.1.0-dev.<all-reachable-commit-count>.<12-character-sha>[.dirty]`, exposes its value/revision/publishable fields to
+Agronomist build logic, and projects the value into artifact names, staged Helm metadata, Jib's default image tag, and a
+CLI version string. It does not inspect branches or tags, traverse first parents, provide release candidates, or offer a
+handover query. Its `jib` task rejects a dirty remote-image push; local image tar creation remains permitted.
+
+That makes it a potential adapter, not evidence that the shared convention must retain Agronomist's hard-coded initial
+base, all-history distance, image/Helm wiring, Jib task selection, or map-shaped provider. The reusable seam can replace
+only Git observation and the version identity. Agronomist retains its output projection and its own dirty-image guard.
+
+Across the four existing consumers and the bounded Agronomist candidate, the supported shared need is smaller than
+Nebula Release:
 
 - one version is propagated through a multi-project build and into produced metadata;
 - an explicit exact RC/final version can override development inference;
@@ -84,8 +100,8 @@ abbreviated-commit metadata, so the same commit can receive a different string i
 checkout. Release tasks add dirty-tree and remote checks, tag creation, and pushes to the same plugin that calculates the
 version.
 
-The proposed module separates these concerns. It is strict about incomplete inference inputs, branch-independent for a
-given commit, and has no write path to disable or guard.
+The proposed module separates these concerns. It is strict about incomplete inference inputs, first-parent tag
+selection, branch/version compatibility, and detached checkouts, and it has no write path.
 
 ## Ownership split
 
@@ -129,66 +145,83 @@ Its production plugin ID and implementation package are deliberately unnamed unt
 
 ### Inputs
 
-The interface has exactly two mutually exclusive modes:
+The plugin accepts a deliberately narrow branch grammar:
 
-1. **Exact mode:** the optional Gradle property `release.version` supplies one exact `X.Y.Z` or `X.Y.Z-rc.N` value,
-   where all numeric identifiers are canonical decimal values and `N >= 1`. Exact mode needs no Git repository and does
-   not infer authorization, stage, tag, or source policy.
-2. **Development mode:** when `release.version` is absent, the project root must be a non-shallow local Git worktree
-   with at least one commit. Inputs are the full HEAD SHA, reachable annotated or lightweight canonical tags named
-   `vX.Y.Z` or `vX.Y.Z-rc.N`, commit graph distance, and whether tracked or untracked files make the worktree dirty.
+- `main` is the main development line;
+- `release/<major>.<minor>.x` is a maintenance line; and
+- every other named branch is a development-only feature or bug branch. Its branch name is retained in a normalized
+  artifact suffix, while its release line is derived from its first-parent ancestry.
 
-No extension, task option, environment variable, branch name, remote name, credential, registry, clock, or network result
-is part of the interface. Custom Git roots, custom tag patterns, arbitrary SemVer prerelease channels, and pluggable
-version strategies have no evidenced second use and are excluded.
+The property `release.version` may supply one exact `X.Y.Z` or `X.Y.Z-rc.N` value, where all numeric identifiers are
+canonical decimal values and `N >= 1`. It is accepted only on `main` or on a matching `release/<major>.<minor>.x` branch;
+it cannot turn a feature branch, an incompatible line, or a detached checkout into a release-capable identity.
+
+In its ordinary development mode, the project root must be a non-shallow local Git worktree on a named branch with at
+least one commit. Inputs are the symbolic branch name, full HEAD SHA, canonical tags named `vX.Y.Z` or
+`vX.Y.Z-rc.N` on the relevant first-parent history, first-parent distance, and whether tracked or untracked files make
+the worktree dirty. A feature or bug branch whose lineage cannot be resolved to exactly one compatible line fails rather
+than borrowing an arbitrary tag from a merged side branch.
+
+The one handover task takes `release.mode=dev`, `candidate`, or `final` through Gradle's normal property mechanism and
+writes exactly the resolved version to standard output under `--quiet`. It neither changes `project.version` away from
+the ordinary mode nor records, tags, publishes, signs, pushes, or authorizes anything. `candidate` and `final` are
+available only on `main` and matching maintenance branches.
+
+No extension, environment variable, remote name, credential, registry, clock, network result, custom Git root, custom
+tag pattern, arbitrary prerelease channel, or pluggable version strategy is part of the interface.
 
 ### Calculation
 
-Exact mode validates and returns the supplied value unchanged.
+The version resolver follows the first-parent path from `HEAD`; a tag reachable only through a merge's second parent is
+not a candidate. It considers canonical tags in the branch's resolved line only. This is the decisive difference from
+Nebula's nearest-graph behavior: if `main` contains `v1.1.0-rc.5` on its first-parent path and receives a merge whose
+side branch carries `v1.0.1`, the next `main` candidate is `1.1.0-rc.6`, not `1.1.0-rc.1`.
 
-Development mode selects the nearest reachable canonical version tag by shortest commit-graph distance. A distance tie
-selects the highest SemVer precedence. Canonical tag names are unique for a SemVer value. The target core version is:
+For `main`, a selected RC continues its core; a selected final starts the next minor core. For
+`release/<major>.<minor>.x`, the branch-declared line is authoritative: a selected final starts its next patch core and a
+selected RC continues that core. A selected tag or exact input outside that line is a configuration failure. A feature
+or bug branch is development-only and inherits the one compatible line identified by its first-parent ancestry; ambiguous
+or absent lineage is a failure, not a fallback strategy.
 
-- `0.1.0` when no canonical version tag is reachable;
-- the nearest-any tag's `X.Y.Z` core when that tag is an RC whose core is greater than the nearest final tag; or
-- the nearest final tag with its minor number incremented and patch reset to zero otherwise.
+For a clean named feature or bug branch, the development value is
+`<core>-dev.<normalized-branch>.<distance>+<full-lowercase-head-sha>`; a dirty worktree adds `.uncommitted` before the
+build metadata. The normalized branch portion gives separately developed artifacts a human-readable identity, while the
+full SHA keeps the value immutable and collision-resistant. A tag at HEAD therefore still produces a development value;
+a tag never silently turns an ordinary build into an exact public version.
 
-The result is `<core>-dev.<distance>+<full-lowercase-head-sha>` for a clean worktree and
-`<core>-dev.<distance>.uncommitted+<full-lowercase-head-sha>` for a dirty worktree. When no tag is reachable, distance is
-the count of commits reachable from HEAD. A tag at HEAD therefore produces `dev.0`; a tag never silently turns an
-ordinary build into an exact public version. The full SHA and omission of branch metadata make the committed result
-identical in named-branch and detached checkouts.
-
-This preserves the evidenced Nebula defaults that matter: next-minor development, continuation of an already selected RC
-core, commit distance, an explicit dirty marker, and an exact override. It intentionally makes the previously untested
-development string deterministic and branch-independent.
+The handover calculation is pure. `dev` returns that development value, `candidate` returns the next RC in the resolved
+line, and `final` returns the resolved line's final value only when the branch's first-parent state proves the required
+candidate progression. The exact candidate/final progression and its fixture examples are implementation-admission
+requirements; the task does not make a calculated value publishable.
 
 ### Observable outputs
 
-- Root `project.version` is a string containing the calculated value.
+- Root `project.version` is a string containing the ordinary development value or a valid exact override.
 - Every subproject receives exactly the same value before its publication or archive metadata is finalized.
-- The plugin adds no task, extension, configuration, repository, publication, signing rule, status value, or outgoing
+- The plugin adds only the read-only `printReleaseVersion` handover task; it adds no release, publication, signing,
+  registry, tag, rollback, or orchestration task, extension, configuration, repository, status value, or outgoing
   artifact.
 - A successful configuration writes no file and changes no Git object, ref, index, config, or remote state.
 
-`project.version` is the complete compatibility surface. An internal value object or Git reader may support the
-implementation and its unit tests, but neither is another public interface.
+`project.version`, the accepted branch grammar, and the handover task's stdout are the complete compatibility surface.
+An internal value object or Git reader may support the implementation and its unit tests, but neither is another public
+interface.
 
 ## Supported Git states and fail-closed behavior
 
 | State | Behavior |
 | --- | --- |
-| Exact valid `release.version`; Git present, absent, shallow, or detached | Supported; return the exact value without consulting Git. Repository-owned release guards remain responsible for source identity and cleanliness. |
-| Empty or malformed `release.version` | Fail configuration and name the accepted final/RC forms. Never fall back to Git. |
-| Full clean worktree with commits and canonical tags | Supported; calculate the branch-independent development version. |
-| Full clean worktree with commits and no canonical tags | Supported as the initial line; calculate from `0.1.0` and the total reachable commit count. |
+| Valid exact `release.version` on `main` or the matching `release/<major>.<minor>.x` branch | Supported only when the exact version agrees with the branch-resolved line. Repository-owned release guards remain responsible for authorization, availability, and cleanliness. |
+| Empty, malformed, incompatible, or feature-branch `release.version` | Fail configuration and name the accepted final/RC forms and compatible branch requirement. Never fall back to Git. |
+| Named full clean worktree with commits and canonical first-parent tags | Supported; calculate the branch-aware development version. |
+| Named full clean worktree with commits and no canonical first-parent tags | Supported only when its line can be resolved unambiguously; calculate the initial line from `0.1.0` and first-parent distance. |
 | Dirty full worktree | Supported only as an explicitly marked development version with `.uncommitted`; exact publication policy remains outside the module. |
-| Detached full-history checkout | Supported; it produces the same committed version as a named-branch checkout at the same HEAD. |
-| Shallow repository in development mode | Fail configuration with a diagnostic requiring full history or explicit `release.version`; never guess from an incomplete tag graph. |
-| Missing Git repository or unborn HEAD in development mode | Fail configuration with a diagnostic requiring a committed Git worktree or explicit `release.version`. |
+| Detached checkout, even with a full history or exact property | Fail configuration before any task executes. It never produces a named version or permits a Gradle publication path. CI must create a named local branch before applying this convention. |
+| Shallow repository | Fail configuration with a diagnostic requiring complete first-parent history on a named branch; never guess from an incomplete tag graph. |
+| Missing Git repository or unborn HEAD | Fail configuration with a diagnostic requiring a committed, named Git worktree. |
 | Partial/corrupt graph or failed read-only Git command | Fail configuration with the failed input category and safe command name; do not print command environment or repository contents. |
 | Malformed unrelated tags | Ignore them. Only the two canonical tag forms enter calculation. |
-| Multiple canonical tags at the nearest distance | Use the deterministic precedence/tie rule above. |
+| Ambiguous feature/bug-line ancestry or canonical tags that disagree with a declared release line | Fail configuration with the branch and conflicting line facts. |
 
 The implementation uses an allowlist of read-only Git commands through Gradle's process/provider facilities. It does not
 invoke a shell. Any non-zero or unparsable result fails rather than substituting a synthetic version. Adding JGit or an
@@ -207,16 +240,19 @@ classes:
 
 | Fixture state | Required observation |
 | --- | --- |
-| One initial clean commit, no tags | All projects report `0.1.0-dev.1+<full-sha>`. |
-| Final `v1.2.3`, then two commits | All projects report `1.3.0-dev.2+<full-sha>`. |
-| Final `v1.2.3`, RC `v1.3.0-rc.2`, then one commit | All projects report `1.3.0-dev.1+<full-sha>`. |
-| HEAD tagged `v1.3.0-rc.3` | Ordinary mode reports `1.3.0-dev.0+<full-sha>`, never the exact RC. |
-| HEAD tagged `v1.3.0` | Ordinary mode reports `1.4.0-dev.0+<full-sha>`, never the exact final. |
-| Same full-history HEAD on a branch and detached | The two reported versions are byte-identical. |
+| One initial clean commit on `main`, no tags | All projects report the documented initial-line development value. |
+| Final `v1.2.3`, then two commits on `main` | All projects report a `1.3.0`-line development value. |
+| Final `v1.2.3`, RC `v1.3.0-rc.2`, then one commit on `main` | All projects report a `1.3.0`-line development value. |
+| `release/1.2.x`, final `v1.2.3`, then two commits | All projects report a `1.2.4`-line development value. |
+| Named `feature/improve-docs` from a resolvable line | The version contains the normalized feature identity and that line's development core. |
+| `main` with `v1.1.0-rc.5` on its first-parent history, merging a side branch tagged `v1.0.1` | `printReleaseVersion -Prelease.mode=candidate --quiet` prints `1.1.0-rc.6`. |
+| Candidate/final handover request on a feature branch or mismatching maintenance line | Configuration fails before it prints a version. |
+| HEAD tagged `v1.3.0-rc.3` on the matching line | Ordinary mode reports a development value, never the exact RC. |
+| HEAD tagged `v1.3.0` on `main` | Ordinary mode reports a `1.4.0`-line development value, never the exact final. |
+| Detached full-history checkout, with or without exact property | Configuration fails before a task or named version is available. |
 | Dirty tracked file and new untracked file | Both states report `.uncommitted`; restoring the tree restores the clean value. |
-| Merge graph with equidistant canonical tags | The documented SemVer/tie ordering selects one repeatable result. |
-| Valid exact final or RC override | The exact value is used in root and subprojects, including a source directory without `.git`. |
-| Empty/invalid override, shallow clone, no Git, unborn HEAD, or unreadable graph | Configuration fails with the documented actionable category and no fallback version. |
+| Valid exact final or RC override on a matching named line | The exact value is used in root and subprojects. |
+| Empty/invalid override, detached checkout, shallow clone, no Git, unborn HEAD, incompatible branch, or unreadable graph | Configuration fails with the documented actionable category and no fallback version. |
 | Subproject application | Configuration fails and directs application to the root project. |
 
 ### Explicit no-side-effect assertions
@@ -231,8 +267,9 @@ The fixture also:
 - points `origin` at a local request-recording endpoint and asserts zero connections;
 - runs with sentinel credential environment variables and asserts the shim, build output, and generated files contain
   none of their names or values;
-- checks the task model contains no `candidate`, `final`, `snapshot`, `immutableSnapshot`, `devSnapshot`, `release`,
-  publish, signing, registry, or tag task contributed by the plugin;
+- checks the task model contains only the documented `printReleaseVersion` query task and no candidate, final, snapshot,
+  immutableSnapshot, devSnapshot, publish, signing, registry, tag, rollback, or orchestration task contributed by the
+  plugin;
 - runs offline and verifies no repository or dependency-resolution rule was added;
 - runs configuration twice with `--configuration-cache` and requires reuse; and
 - exercises the accepted Gradle/JDK cells from issue #4, including the same committed output on each cell.
@@ -254,14 +291,16 @@ Adapter migration is deliberately not transparent:
 | KlumCast | Replace version assignment only after the owner replaces Nebula `candidate`/`final` tag-and-push use with an explicitly authorized local mechanism. Keep all release tasks and guards local. Change shallow ordinary CI to full history. |
 | AnnoDocimal | Preserve protected `release.version` mapping and every publication/rehearsal guard. Change shallow ordinary CI to full history before removing Nebula. |
 | jenkins-groovy-lib-utils | First establish a repository-owned release contract and verify whether any unpublished consumer depends on Nebula 17 task names or inferred strings. Change shallow CI to full history. Do not infer release authority from existing tags. |
+| Agronomist | Replace its local root version provider only after owner-local proof that the branch-aware development output remains suitable for Gradle artifacts, Helm charts, and Jib image metadata. Retain its dirty-source marking and Jib push guard as Agronomist-specific adapters; this convention neither publishes an image nor governs Helm. |
 
 Each adapter pins an exact convention-suite version, proves its publication/archive metadata parity locally, and removes
 Nebula only in the same green adapter change. Reverting that adapter commit is the rollback path. Each rollout remains a
 separate human decision; this record changes no adapter or workflow.
 
-The deliberate differences from Nebula are migration-visible: no release or snapshot tasks, no tag/push behavior, no
-branch-name metadata, no timestamped version, no alpha/beta/milestone channel, no custom strategies, no synthetic
-fallback outside Git, and strict shallow-clone rejection. Repositories must not claim a drop-in plugin substitution.
+The deliberate differences from Nebula are migration-visible: one read-only handover task instead of release or snapshot
+tasks; no tag/push behavior; explicit first-parent tag selection; branch-aware development metadata; no timestamped
+version, alpha/beta/milestone channel, custom strategies, or synthetic fallback outside Git; and strict shallow or
+detached-checkout rejection. Repositories must not claim a drop-in plugin substitution.
 
 ## Explicit non-goals
 
@@ -269,7 +308,8 @@ fallback outside Git, and strict shallow-clone rejection. Repositories must not 
 - Creating or changing tags, commits, branches, remotes, pushes, GitHub Releases, issues, pull requests, or workflows.
 - Reading or managing credentials, secrets, signing keys, environments, registry state, or release authorization.
 - Applying publication, signing, Nexus, Plugin Portal, Maven repository, documentation, or deployment plugins.
-- Registering `candidate`, `final`, snapshot, release, publication, rollback, or orchestration tasks.
+- Registering candidate, final, snapshot, release, publication, rollback, or orchestration tasks. The single handover
+  query task does not perform or authorize any of those operations.
 - Checking remote version/tag availability or deciding whether an identity is burned, retryable, promoted, or final.
 - Selecting a projected product release, RC number, maintenance branch, changelog section, or semantic change scope.
 - Reproducing the complete Nebula Release interface or preserving behavior without consumer evidence.
@@ -277,10 +317,12 @@ fallback outside Git, and strict shallow-clone rejection. Repositories must not 
 
 ## Decisions and prerequisites before implementation admission
 
-The maintainer must accept one product decision: whether the branch-independent development string and strict
-shallow-clone failure above are the intended compatibility contract, knowing that KlumCast, AnnoDocimal, and
-jenkins-groovy-lib-utils must change their shallow ordinary-CI inputs during separately authorized adoption. The evidence
-supports this fail-closed choice; silently retaining incomplete-history calculation would defeat the deterministic seam.
+The maintainer has accepted the branch-aware development contract: natural feature and bug branch names are retained in
+development artifacts; `main` and `release/<major>.<minor>.x` determine release lines; feature/bug lines come only from
+unambiguous first-parent ancestry; first-parent tags, not nearest graph tags, determine candidate progression; and a
+detached checkout fails before any Gradle task or named version is available. This means adapters that use detached or
+shallow ordinary CI must change those inputs during separately authorized adoption. The evidence supports this
+fail-closed choice; silently retaining incomplete-history or detached calculation would defeat the contract.
 
 After that decision, implementation still waits for:
 
