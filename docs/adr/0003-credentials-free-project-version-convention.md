@@ -164,10 +164,11 @@ In its ordinary development mode, the project root must be a non-shallow local G
 least one commit. Inputs are the symbolic branch name, full HEAD SHA, canonical tags named `vX.Y.Z` or
 `vX.Y.Z-rc.N` on the relevant first-parent history, first-parent distance, and whether tracked or untracked files make
 the worktree dirty. For a feature or bug branch, the resolver examines the local `main` and `release/*` branch refs. A
-candidate line must have a merge base with `HEAD` that lies on the feature branch's first-parent path. The source line is
-the candidate with the uniquely shortest first-parent distance from `HEAD` to that merge base. No candidate or a tied
-distance fails configuration; a tag from a merged side branch cannot establish the line. Tags for the feature version
-are then selected only from the source line's first-parent history at or before that merge base.
+candidate line/fork-point pair is formed from every result of `git merge-base --all <line-ref> HEAD`; its fork point must
+lie on the feature branch's first-parent path. The source line is the uniquely nearest eligible pair by first-parent
+distance from `HEAD` to its fork point. No eligible pair, or a tie at that distance (including a criss-cross history with
+multiple merge bases), fails configuration; a tag from a merged side branch cannot establish the line. Tags for the
+feature version are then selected only from the source line's first-parent history at or before that fork point.
 
 The one handover task takes `release.mode=dev`, `candidate`, or `final` through Gradle's normal property mechanism and
 writes exactly the resolved version to standard output under `--quiet`. It neither changes `project.version` away from
@@ -255,7 +256,9 @@ classes:
 | `release/1.2.x`, final `v1.2.3`, then two commits | All projects report a `1.2.4`-line development value. |
 | Named `Feature/Improve__Docs` forked from `main` after `v1.2.3` | The version contains exactly `feature-improve-docs` and the `1.3.0` development core; punctuation normalization cannot change the SHA-based uniqueness guarantee. |
 | Named bug branch forked from `release/1.2.x` after `v1.2.3` | The version has the `1.2.4` development core and the normalized bug identity. |
+| Named feature/bug branch with no eligible local `main` or `release/*` fork-point pair | Configuration fails with no fallback version. |
 | Named feature branch equally near to two local line-branch fork points | Configuration fails instead of selecting one line or using a side-branch tag. |
+| Criss-cross history with multiple equally near eligible merge bases | Configuration fails instead of accepting a Git-default merge base. |
 | `main` with `v1.1.0-rc.5` on its first-parent history, merging a side branch tagged `v1.0.1` | `printReleaseVersion -Prelease.mode=candidate --quiet` prints `1.1.0-rc.6`. |
 | Matching `v1.1.0-rc.5` as the latest first-parent tag | `printReleaseVersion -Prelease.mode=final --quiet` prints `1.1.0`. |
 | No matching RC as the latest first-parent tag | `printReleaseVersion -Prelease.mode=final --quiet` fails without printing a final value. |
@@ -342,7 +345,8 @@ fail-closed choice; silently retaining incomplete-history or detached calculatio
 The maintainer has also accepted two output rules: feature/bug branch normalization is lowercase ASCII-alphanumeric
 segments separated by one dash, and `final` handover requires the latest matching first-parent tag to be an RC for the
 same core. A feature/bug line comes from its unique nearest local named line-branch fork point, and an exact override
-cannot be combined with a handover mode. These rules are TestKit compatibility behavior, not release authorization.
+cannot be combined with a handover mode. Every Git merge base participates in the fork-point comparison, and a tied
+nearest pair fails. These rules are TestKit compatibility behavior, not release authorization.
 
 After that decision, implementation still waits for:
 
