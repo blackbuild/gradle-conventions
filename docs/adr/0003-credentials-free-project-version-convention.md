@@ -170,11 +170,12 @@ distance from `HEAD` to its fork point. No eligible pair, or a tie at that dista
 multiple merge bases), fails configuration; a tag from a merged side branch cannot establish the line. Tags for the
 feature version are then selected only from the source line's first-parent history at or before that fork point.
 
-The one handover task takes `release.mode=dev`, `candidate`, or `final` through Gradle's normal property mechanism and
-writes exactly the resolved version to standard output under `--quiet`. It neither changes `project.version` away from
-the ordinary mode nor records, tags, publishes, signs, pushes, or authorizes anything. `candidate` and `final` are
-available only on `main` and matching maintenance branches. Supplying both `release.version` and `release.mode` is an
-ambiguous request and fails configuration; the query is always a Git-derived calculation, never an exact-value echo.
+The one handover task requires `release.mode=dev`, `candidate`, or `final` through Gradle's normal property mechanism and
+writes exactly the resolved version to standard output under `--quiet`. A missing or other mode fails without output. It
+neither changes `project.version` away from the ordinary mode nor records, tags, publishes, signs, pushes, or authorizes
+anything. `candidate` and `final` are available only on `main` and matching maintenance branches. Supplying both
+`release.version` and `release.mode` is an ambiguous request and fails configuration; the query is always a Git-derived
+calculation, never an exact-value echo.
 
 No extension, environment variable, remote name, credential, registry, clock, network result, custom Git root, custom
 tag pattern, arbitrary prerelease channel, or pluggable version strategy is part of the interface.
@@ -260,6 +261,7 @@ classes:
 | Named feature branch equally near to two local line-branch fork points | Configuration fails instead of selecting one line or using a side-branch tag. |
 | Criss-cross history with multiple equally near eligible merge bases | Configuration fails instead of accepting a Git-default merge base. |
 | `main` with `v1.1.0-rc.5` on its first-parent history, merging a side branch tagged `v1.0.1` | `printReleaseVersion -Prelease.mode=candidate --quiet` prints `1.1.0-rc.6`. |
+| Missing or unsupported `release.mode` | `printReleaseVersion` fails without output. |
 | Matching `v1.1.0-rc.5` as the latest first-parent tag | `printReleaseVersion -Prelease.mode=final --quiet` prints `1.1.0`. |
 | No matching RC as the latest first-parent tag | `printReleaseVersion -Prelease.mode=final --quiet` fails without printing a final value. |
 | Candidate/final handover request on a feature branch or mismatching maintenance line | Configuration fails before it prints a version. |
