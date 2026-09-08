@@ -11,7 +11,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProjectVersionConventionPluginFunctionalTest {
 
@@ -56,8 +55,17 @@ class ProjectVersionConventionPluginFunctionalTest {
             .build();
 
         String expectedVersion = "0.1.0-dev.1+" + head;
-        assertTrue(result.getOutput().contains("root=" + expectedVersion));
-        assertTrue(result.getOutput().contains("child=" + expectedVersion));
+        assertEquals(expectedVersion, reportedVersion(result, "root"));
+        assertEquals(expectedVersion, reportedVersion(result, "child"));
+    }
+
+    private String reportedVersion(BuildResult result, String project) {
+        String prefix = project + "=";
+        return result.getOutput().lines()
+            .filter(line -> line.startsWith(prefix))
+            .map(line -> line.substring(prefix.length()))
+            .findFirst()
+            .orElseThrow(() -> new AssertionError("Missing version output for " + project));
     }
 
     private String git(String... arguments) throws IOException, InterruptedException {
