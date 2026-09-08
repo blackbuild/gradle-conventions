@@ -166,9 +166,9 @@ least one commit. Inputs are the symbolic branch name, full HEAD SHA, canonical 
 the worktree dirty. For a feature or bug branch, the resolver examines the local `main` and `release/*` branch refs. A
 candidate line/fork-point pair is formed from every result of `git merge-base --all <line-ref> HEAD`; its fork point must
 lie on the feature branch's first-parent path. The source line is the uniquely nearest eligible pair by first-parent
-distance from `HEAD` to its fork point. No eligible pair, or a tie at that distance (including a criss-cross history with
-multiple merge bases), fails configuration; a tag from a merged side branch cannot establish the line. Tags for the
-feature version are then selected only from the source line's first-parent history at or before that fork point.
+distance from `HEAD` to its fork point. No eligible pair, or a tie at that distance across line refs, fails
+configuration; a tag from a merged side branch cannot establish the line. Tags for the feature version are then selected
+only from the source line's first-parent history at or before that fork point.
 
 The one handover task requires `release.mode=dev`, `candidate`, or `final` through Gradle's normal property mechanism and
 writes exactly the resolved version to standard output under `--quiet`. A missing or other mode fails without output. It
@@ -259,7 +259,7 @@ classes:
 | Named bug branch forked from `release/1.2.x` after `v1.2.3` | The version has the `1.2.4` development core and the normalized bug identity. |
 | Named feature/bug branch with no eligible local `main` or `release/*` fork-point pair | Configuration fails with no fallback version. |
 | Named feature branch equally near to two local line-branch fork points | Configuration fails instead of selecting one line or using a side-branch tag. |
-| Criss-cross history with multiple equally near eligible merge bases | Configuration fails instead of accepting a Git-default merge base. |
+| Criss-cross history with multiple merge bases but one eligible first-parent pair | The version uses that pair rather than Git's arbitrary default merge base. |
 | `main` with `v1.1.0-rc.5` on its first-parent history, merging a side branch tagged `v1.0.1` | `printReleaseVersion -Prelease.mode=candidate --quiet` prints `1.1.0-rc.6`. |
 | Missing or unsupported `release.mode` | `printReleaseVersion` fails without output. |
 | Matching `v1.1.0-rc.5` as the latest first-parent tag | `printReleaseVersion -Prelease.mode=final --quiet` prints `1.1.0`. |
