@@ -39,6 +39,10 @@ tasks.named("test", Test) {
     }
 }
 
+tasks.named("pluginUnderTestMetadata") {
+    pluginClasspath.from(layout.projectDirectory.dir("src/test/plugin-resources"))
+}
+
 def testOnJava17 = tasks.register("testOnJava17", Test) {
     description = "Runs the functional test suite on Java 17."
     group = LifecycleBasePlugin.VERIFICATION_GROUP
