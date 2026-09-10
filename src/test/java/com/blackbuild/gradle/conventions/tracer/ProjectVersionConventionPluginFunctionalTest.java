@@ -19,6 +19,50 @@ class ProjectVersionConventionPluginFunctionalTest {
 
     @Test
     void assignsInitialDevelopmentVersionToRootAndSubproject() throws IOException, InterruptedException {
+        writeMultiProjectFixture();
+
+        git("init", "--initial-branch=main");
+        git("config", "user.name", "Gradle Conventions Test");
+        git("config", "user.email", "gradle-conventions@example.invalid");
+        git("add", ".");
+        git("commit", "--message", "Initial fixture");
+        String head = git("rev-parse", "HEAD").trim();
+        assertEquals("", git("status", "--porcelain"));
+
+        BuildResult result = runVersionTask();
+
+        String expectedVersion = "0.1.0-dev.1+" + head;
+        assertEquals(expectedVersion, reportedVersion(result, "root"));
+        assertEquals(expectedVersion, reportedVersion(result, "child"));
+    }
+
+    @Test
+    void assignsNextMinorDevelopmentVersionAfterFinalTagOnMain() throws IOException, InterruptedException {
+        writeMultiProjectFixture();
+
+        git("init", "--initial-branch=main");
+        git("config", "user.name", "Gradle Conventions Test");
+        git("config", "user.email", "gradle-conventions@example.invalid");
+        git("add", ".");
+        git("commit", "--message", "Tagged fixture");
+        git("tag", "v1.2.3");
+        Files.writeString(projectDirectory.resolve("first-change.txt"), "first\n");
+        git("add", "first-change.txt");
+        git("commit", "--message", "First development commit");
+        Files.writeString(projectDirectory.resolve("second-change.txt"), "second\n");
+        git("add", "second-change.txt");
+        git("commit", "--message", "Second development commit");
+        String head = git("rev-parse", "HEAD").trim();
+        assertEquals("", git("status", "--porcelain"));
+
+        BuildResult result = runVersionTask();
+
+        String expectedVersion = "1.3.0-dev.2+" + head;
+        assertEquals(expectedVersion, reportedVersion(result, "root"));
+        assertEquals(expectedVersion, reportedVersion(result, "child"));
+    }
+
+    private void writeMultiProjectFixture() throws IOException {
         Files.writeString(
             projectDirectory.resolve("settings.gradle"),
             "rootProject.name = 'fixture'\ninclude 'child'\n"
@@ -39,24 +83,14 @@ class ProjectVersionConventionPluginFunctionalTest {
                 }
                 """
         );
+    }
 
-        git("init", "--initial-branch=main");
-        git("config", "user.name", "Gradle Conventions Test");
-        git("config", "user.email", "gradle-conventions@example.invalid");
-        git("add", ".");
-        git("commit", "--message", "Initial fixture");
-        String head = git("rev-parse", "HEAD").trim();
-        assertEquals("", git("status", "--porcelain"));
-
-        BuildResult result = GradleRunner.create()
+    private BuildResult runVersionTask() {
+        return GradleRunner.create()
             .withProjectDir(projectDirectory.toFile())
             .withPluginClasspath()
             .withArguments("printProjectVersions", "--quiet")
             .build();
-
-        String expectedVersion = "0.1.0-dev.1+" + head;
-        assertEquals(expectedVersion, reportedVersion(result, "root"));
-        assertEquals(expectedVersion, reportedVersion(result, "child"));
     }
 
     private String reportedVersion(BuildResult result, String project) {
