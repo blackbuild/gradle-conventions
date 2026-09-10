@@ -33,12 +33,14 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
                     + "Fetch complete history before running Gradle (for example, use fetch-depth: 0 in CI)."
             );
         }
-        if (tryGit(project, "rev-parse", "--verify", "HEAD").getResult().get().getExitValue() != 0) {
+        ExecOutput headCheck = tryGit(project, "rev-parse", "--verify", "HEAD");
+        if (headCheck.getResult().get().getExitValue() != 0) {
             throw new GradleException(
                 "Cannot calculate project version because HEAD is unborn; the Git repository has no commits. "
                     + "Create the initial commit before running Gradle."
             );
         }
+        String head = headCheck.getStandardOutput().getAsText().get().trim().toLowerCase(Locale.ROOT);
 
         String branch = currentBranch(project);
         if (!branch.equals("main")) {
@@ -68,7 +70,6 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             versionCore = "0.1.0";
             distance = git(project, "rev-list", "--first-parent", "--count", "HEAD");
         }
-        String head = git(project, "rev-parse", "HEAD").toLowerCase(Locale.ROOT);
         String version = versionCore + "-dev." + distance + "+" + head;
 
         project.allprojects(candidate -> candidate.setVersion(version));
@@ -98,13 +99,8 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
     }
 
     private String git(Project project, String... arguments) {
-        List<String> commandLine = new ArrayList<>();
-        commandLine.add("git");
-        commandLine.addAll(Arrays.asList(arguments));
-
-        return project.getProviders().exec(spec -> {
-            spec.setWorkingDir(project.getRootDir());
-            spec.commandLine(commandLine);
-        }).getStandardOutput().getAsText().get().trim();
+        ExecOutput output = tryGit(project, arguments);
+        output.getResult().get().assertNormalExitValue();
+        return output.getStandardOutput().getAsText().get().trim();
     }
 }
