@@ -3,6 +3,7 @@ package com.blackbuild.gradle.conventions.tracer;
 import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
+import org.gradle.process.ExecOutput;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -17,7 +18,29 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
 
     @Override
     public void apply(Project project) {
-        String branch = git(project, "symbolic-ref", "--short", "HEAD");
+        ExecOutput repositoryCheck = tryGit(project, "rev-parse", "--is-inside-work-tree");
+        if (repositoryCheck.getResult().get().getExitValue() != 0
+            || !repositoryCheck.getStandardOutput().getAsText().get().trim().equals("true")) {
+            throw new GradleException(
+                "Cannot calculate project version because the project is not in a Git repository. "
+                    + "Initialize or check out a Git repository before running Gradle."
+            );
+        }
+
+        if (git(project, "rev-parse", "--is-shallow-repository").equals("true")) {
+            throw new GradleException(
+                "Cannot calculate project version from a shallow Git repository. "
+                    + "Fetch complete history before running Gradle (for example, use fetch-depth: 0 in CI)."
+            );
+        }
+        if (tryGit(project, "rev-parse", "--verify", "HEAD").getResult().get().getExitValue() != 0) {
+            throw new GradleException(
+                "Cannot calculate project version because HEAD is unborn; the Git repository has no commits. "
+                    + "Create the initial commit before running Gradle."
+            );
+        }
+
+        String branch = currentBranch(project);
         if (!branch.equals("main")) {
             throw new GradleException("The project-version tracer supports only the named main branch.");
         }
@@ -49,6 +72,29 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         String version = versionCore + "-dev." + distance + "+" + head;
 
         project.allprojects(candidate -> candidate.setVersion(version));
+    }
+
+    private String currentBranch(Project project) {
+        ExecOutput output = tryGit(project, "symbolic-ref", "--short", "HEAD");
+        if (output.getResult().get().getExitValue() != 0) {
+            throw new GradleException(
+                "Cannot calculate project version from a detached HEAD. "
+                    + "Check out a named branch before running Gradle."
+            );
+        }
+        return output.getStandardOutput().getAsText().get().trim();
+    }
+
+    private ExecOutput tryGit(Project project, String... arguments) {
+        List<String> commandLine = new ArrayList<>();
+        commandLine.add("git");
+        commandLine.addAll(Arrays.asList(arguments));
+
+        return project.getProviders().exec(spec -> {
+            spec.setWorkingDir(project.getRootDir());
+            spec.commandLine(commandLine);
+            spec.setIgnoreExitValue(true);
+        });
     }
 
     private String git(Project project, String... arguments) {

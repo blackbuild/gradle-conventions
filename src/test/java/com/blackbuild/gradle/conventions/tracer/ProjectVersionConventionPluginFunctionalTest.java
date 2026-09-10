@@ -11,6 +11,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProjectVersionConventionPluginFunctionalTest {
 
@@ -62,12 +64,92 @@ class ProjectVersionConventionPluginFunctionalTest {
         assertEquals(expectedVersion, reportedVersion(result, "child"));
     }
 
+    @Test
+    void rejectsDetachedCheckoutDuringConfiguration() throws IOException, InterruptedException {
+        writeMultiProjectFixture();
+
+        git("init", "--initial-branch=main");
+        git("config", "user.name", "Gradle Conventions Test");
+        git("config", "user.email", "gradle-conventions@example.invalid");
+        git("add", ".");
+        git("commit", "--message", "Initial fixture");
+        git("checkout", "--detach");
+
+        BuildResult result = runVersionTaskAndFail();
+
+        assertFalse(result.getOutput().contains("root="));
+        assertFalse(result.getOutput().contains("child="));
+        assertTrue(result.getOutput().contains("Cannot calculate project version from a detached HEAD."));
+        assertTrue(result.getOutput().contains("Check out a named branch before running Gradle."));
+    }
+
+    @Test
+    void rejectsShallowRepositoryDuringConfiguration() throws IOException, InterruptedException {
+        Path tempDirectory = projectDirectory;
+        projectDirectory = Files.createDirectory(tempDirectory.resolve("source"));
+        writeMultiProjectFixture();
+
+        git("init", "--initial-branch=main");
+        git("config", "user.name", "Gradle Conventions Test");
+        git("config", "user.email", "gradle-conventions@example.invalid");
+        git("add", ".");
+        git("commit", "--message", "Initial fixture");
+
+        Path shallowCheckout = tempDirectory.resolve("shallow-checkout");
+        git("clone", "--depth=1", projectDirectory.toUri().toString(), shallowCheckout.toString());
+        projectDirectory = shallowCheckout;
+        assertEquals("true\n", git("rev-parse", "--is-shallow-repository"));
+
+        BuildResult result = runVersionTaskAndFail();
+
+        assertFalse(result.getOutput().contains("root="));
+        assertFalse(result.getOutput().contains("child="));
+        assertTrue(
+            result.getOutput().contains("Cannot calculate project version from a shallow Git repository."),
+            result.getOutput()
+        );
+        assertTrue(result.getOutput().contains("Fetch complete history before running Gradle"), result.getOutput());
+        assertTrue(result.getOutput().contains("fetch-depth: 0"), result.getOutput());
+    }
+
+    @Test
+    void rejectsMissingGitRepositoryDuringConfiguration() throws IOException {
+        writeMultiProjectFixture();
+
+        BuildResult result = runVersionTaskAndFail();
+
+        assertFalse(result.getOutput().contains("root="));
+        assertFalse(result.getOutput().contains("child="));
+        assertTrue(result.getOutput().contains("Cannot calculate project version because the project is not in a Git repository."));
+        assertTrue(
+            result.getOutput().contains("Initialize or check out a Git repository before running Gradle."),
+            result.getOutput()
+        );
+    }
+
+    @Test
+    void rejectsUnbornHeadDuringConfiguration() throws IOException, InterruptedException {
+        writeMultiProjectFixture();
+        git("init", "--initial-branch=main");
+
+        BuildResult result = runVersionTaskAndFail();
+
+        assertFalse(result.getOutput().contains("root="));
+        assertFalse(result.getOutput().contains("child="));
+        assertTrue(
+            result.getOutput().contains("Cannot calculate project version because HEAD is unborn; the Git repository has no commits."),
+            result.getOutput()
+        );
+        assertTrue(result.getOutput().contains("Create the initial commit before running Gradle."), result.getOutput());
+    }
+
     private void writeMultiProjectFixture() throws IOException {
         Files.writeString(
             projectDirectory.resolve("settings.gradle"),
             "rootProject.name = 'fixture'\ninclude 'child'\n"
         );
         Files.createDirectory(projectDirectory.resolve("child"));
+        Files.writeString(projectDirectory.resolve("child/build.gradle"), "");
         Files.writeString(
             projectDirectory.resolve("build.gradle"),
             """
@@ -91,6 +173,14 @@ class ProjectVersionConventionPluginFunctionalTest {
             .withPluginClasspath()
             .withArguments("printProjectVersions", "--quiet")
             .build();
+    }
+
+    private BuildResult runVersionTaskAndFail() {
+        return GradleRunner.create()
+            .withProjectDir(projectDirectory.toFile())
+            .withPluginClasspath()
+            .withArguments("printProjectVersions", "--quiet")
+            .buildAndFail();
     }
 
     private String reportedVersion(BuildResult result, String project) {
