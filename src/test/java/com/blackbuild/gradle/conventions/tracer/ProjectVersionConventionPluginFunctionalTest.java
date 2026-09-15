@@ -65,6 +65,32 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
+    void assignsNextPatchDevelopmentVersionOnReleaseLine() throws IOException, InterruptedException {
+        writeMultiProjectFixture();
+
+        git("init", "--initial-branch=release/1.2.x");
+        git("config", "user.name", "Gradle Conventions Test");
+        git("config", "user.email", "gradle-conventions@example.invalid");
+        git("add", ".");
+        git("commit", "--message", "Release fixture");
+        git("tag", "v1.2.3");
+        Files.writeString(projectDirectory.resolve("first-maintenance-change.txt"), "first\n");
+        git("add", "first-maintenance-change.txt");
+        git("commit", "--message", "First maintenance commit");
+        Files.writeString(projectDirectory.resolve("second-maintenance-change.txt"), "second\n");
+        git("add", "second-maintenance-change.txt");
+        git("commit", "--message", "Second maintenance commit");
+        String head = git("rev-parse", "HEAD").trim();
+        assertEquals("", git("status", "--porcelain"));
+
+        BuildResult result = runVersionTask();
+
+        String expectedVersion = "1.2.4-dev.2+" + head;
+        assertEquals(expectedVersion, reportedVersion(result, "root"));
+        assertEquals(expectedVersion, reportedVersion(result, "child"));
+    }
+
+    @Test
     void rejectsDetachedCheckoutDuringConfiguration() throws IOException, InterruptedException {
         writeMultiProjectFixture();
 

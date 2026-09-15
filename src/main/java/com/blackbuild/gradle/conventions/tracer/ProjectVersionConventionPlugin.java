@@ -46,8 +46,8 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
 
         String branch = currentBranch(project);
         String version;
-        if (branch.equals("main")) {
-            version = mainVersion(project, head);
+        if (branch.equals("main") || RELEASE_BRANCH.matcher(branch).matches()) {
+            version = lineVersion(project, branch, head);
         } else {
             version = featureVersion(project, branch, head);
         }
@@ -55,8 +55,8 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         project.allprojects(candidate -> candidate.setVersion(version));
     }
 
-    private String mainVersion(Project project, String head) {
-        String versionCore = versionCore(project, "main", "HEAD");
+    private String lineVersion(Project project, String line, String head) {
+        String versionCore = versionCore(project, line, "HEAD");
         String nearestFinalTagOrHead = nearestFinalTagOrCommit(project, "HEAD");
         String distance = FINAL_TAG.matcher(nearestFinalTagOrHead).matches()
             ? git(project, "rev-list", "--first-parent", "--count", nearestFinalTagOrHead + "..HEAD")
