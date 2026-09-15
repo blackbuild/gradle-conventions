@@ -173,6 +173,37 @@ class ProjectVersionConventionPluginFunctionalTest {
         assertEquals(expectedVersion, reportedVersion(result, "child"));
     }
 
+    @Test
+    void assignsBugVersionInheritedFromReleaseLineFork() throws IOException, InterruptedException {
+        writeMultiProjectFixture();
+
+        git("init", "--initial-branch=main");
+        git("config", "user.name", "Gradle Conventions Test");
+        git("config", "user.email", "gradle-conventions@example.invalid");
+        git("add", ".");
+        git("commit", "--message", "Initial fixture");
+        git("switch", "--create", "release/1.2.x");
+        Files.writeString(projectDirectory.resolve("release.txt"), "released\n");
+        git("add", "release.txt");
+        git("commit", "--message", "Release 1.2.3");
+        git("tag", "v1.2.3");
+        Files.writeString(projectDirectory.resolve("maintenance.txt"), "maintenance\n");
+        git("add", "maintenance.txt");
+        git("commit", "--message", "Maintenance development commit");
+        git("switch", "--create", "Bug/Fix--Thing");
+        Files.writeString(projectDirectory.resolve("bug-fix.txt"), "fixed\n");
+        git("add", "bug-fix.txt");
+        git("commit", "--message", "Bug fix commit");
+        String head = git("rev-parse", "HEAD").trim();
+        assertEquals("", git("status", "--porcelain"));
+
+        BuildResult result = runVersionTask();
+
+        String expectedVersion = "1.2.4-dev.bug-fix-thing.1+" + head;
+        assertEquals(expectedVersion, reportedVersion(result, "root"));
+        assertEquals(expectedVersion, reportedVersion(result, "child"));
+    }
+
     private void writeMultiProjectFixture() throws IOException {
         Files.writeString(
             projectDirectory.resolve("settings.gradle"),

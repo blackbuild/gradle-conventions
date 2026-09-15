@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 public final class ProjectVersionConventionPlugin implements Plugin<Project> {
 
     private static final Pattern FINAL_TAG = Pattern.compile("^v(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$");
+    private static final Pattern RELEASE_BRANCH = Pattern.compile("^release/(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.x$");
 
     @Override
     public void apply(Project project) {
@@ -55,7 +56,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
     }
 
     private String mainVersion(Project project, String head) {
-        String versionCore = mainVersionCore(project, "HEAD");
+        String versionCore = versionCore(project, "main", "HEAD");
         String nearestFinalTagOrHead = nearestFinalTagOrCommit(project, "HEAD");
         String distance = FINAL_TAG.matcher(nearestFinalTagOrHead).matches()
             ? git(project, "rev-list", "--first-parent", "--count", nearestFinalTagOrHead + "..HEAD")
@@ -96,11 +97,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
                 "Branch '" + branch + "' has multiple equally near local main or release line fork points."
             );
         }
-        if (!forkPoint.line().equals("main")) {
-            throw new GradleException("The project-version tracer does not yet support release-line feature branches.");
-        }
-
-        return mainVersionCore(project, forkPoint.commit())
+        return versionCore(project, forkPoint.line(), forkPoint.commit())
             + "-dev."
             + normalizedBranch
             + "."
@@ -109,13 +106,29 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             + head;
     }
 
-    private String mainVersionCore(Project project, String start) {
+    private String versionCore(Project project, String line, String start) {
         String nearestFinalTagOrHead = nearestFinalTagOrCommit(project, start);
         Matcher finalTag = FINAL_TAG.matcher(nearestFinalTagOrHead);
-        if (finalTag.matches()) {
+        if (!finalTag.matches()) {
+            if (!line.equals("main")) {
+                throw new GradleException("Release line '" + line + "' has no canonical final tag at its fork point.");
+            }
+            return "0.1.0";
+        }
+
+        if (line.equals("main")) {
             return finalTag.group(1) + "." + (Integer.parseInt(finalTag.group(2)) + 1) + ".0";
         }
-        return "0.1.0";
+
+        Matcher releaseBranch = RELEASE_BRANCH.matcher(line);
+        if (!releaseBranch.matches()
+            || !releaseBranch.group(1).equals(finalTag.group(1))
+            || !releaseBranch.group(2).equals(finalTag.group(2))) {
+            throw new GradleException(
+                "Release line '" + line + "' does not match final tag '" + nearestFinalTagOrHead + "' at its fork point."
+            );
+        }
+        return finalTag.group(1) + "." + finalTag.group(2) + "." + (Integer.parseInt(finalTag.group(3)) + 1);
     }
 
     private String nearestFinalTagOrCommit(Project project, String start) {
