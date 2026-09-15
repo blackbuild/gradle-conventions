@@ -311,6 +311,8 @@ class ProjectVersionConventionPluginFunctionalTest {
 
         BuildResult result = runVersionTaskAndFail();
 
+        assertFalse(result.getOutput().contains("root="));
+        assertFalse(result.getOutput().contains("child="));
         assertTrue(result.getOutput().contains("Branch '___' has an empty normalized branch identity."));
     }
 
@@ -326,6 +328,8 @@ class ProjectVersionConventionPluginFunctionalTest {
 
         BuildResult result = runVersionTaskAndFail();
 
+        assertFalse(result.getOutput().contains("root="));
+        assertFalse(result.getOutput().contains("child="));
         assertTrue(result.getOutput().contains(
             "Cannot resolve branch 'Feature/Isolated' to a local main or release line on its first-parent path."
         ));
@@ -348,6 +352,8 @@ class ProjectVersionConventionPluginFunctionalTest {
 
         BuildResult result = runVersionTaskAndFail();
 
+        assertFalse(result.getOutput().contains("root="));
+        assertFalse(result.getOutput().contains("child="));
         assertTrue(result.getOutput().contains(
             "Branch 'Feature/Ambiguous' has multiple equally near local main or release line fork points."
         ));
