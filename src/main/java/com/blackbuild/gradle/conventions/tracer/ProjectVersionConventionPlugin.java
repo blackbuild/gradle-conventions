@@ -56,8 +56,8 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
     }
 
     private String lineVersion(Project project, String line, String head) {
-        String versionCore = versionCore(project, line, "HEAD");
         String nearestFinalTagOrHead = nearestFinalTagOrCommit(project, "HEAD");
+        String versionCore = versionCore(line, nearestFinalTagOrHead);
         String distance = FINAL_TAG.matcher(nearestFinalTagOrHead).matches()
             ? git(project, "rev-list", "--first-parent", "--count", nearestFinalTagOrHead + "..HEAD")
             : git(project, "rev-list", "--first-parent", "--count", "HEAD");
@@ -97,7 +97,8 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
                 "Branch '" + branch + "' has multiple equally near local main or release line fork points."
             );
         }
-        return versionCore(project, forkPoint.line(), forkPoint.commit())
+        String nearestFinalTagOrCommit = nearestFinalTagOrCommit(project, forkPoint.commit());
+        return versionCore(forkPoint.line(), nearestFinalTagOrCommit)
             + "-dev."
             + normalizedBranch
             + "."
@@ -106,8 +107,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             + head;
     }
 
-    private String versionCore(Project project, String line, String start) {
-        String nearestFinalTagOrHead = nearestFinalTagOrCommit(project, start);
+    private String versionCore(String line, String nearestFinalTagOrHead) {
         Matcher finalTag = FINAL_TAG.matcher(nearestFinalTagOrHead);
         if (!finalTag.matches()) {
             if (!line.equals("main")) {
