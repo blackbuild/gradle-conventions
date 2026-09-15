@@ -235,6 +235,44 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
+    void selectsEligibleFirstParentForkFromAllMergeBases() throws IOException, InterruptedException {
+        writeMultiProjectFixture();
+
+        git("init", "--initial-branch=main");
+        git("config", "user.name", "Gradle Conventions Test");
+        git("config", "user.email", "gradle-conventions@example.invalid");
+        git("add", ".");
+        git("commit", "--message", "Common ancestor");
+        String commonAncestor = git("rev-parse", "HEAD").trim();
+        Files.writeString(projectDirectory.resolve("main.txt"), "main\n");
+        git("add", "main.txt");
+        git("commit", "--message", "Main side");
+        String mainSide = git("rev-parse", "HEAD").trim();
+        git("switch", "--create", "Feature/Criss__Cross", commonAncestor);
+        Files.writeString(projectDirectory.resolve("feature-base.txt"), "feature\n");
+        git("add", "feature-base.txt");
+        git("commit", "--message", "Feature side");
+        String featureSide = git("rev-parse", "HEAD").trim();
+        git("tag", "v1.2.3");
+        git("merge", "--no-ff", "--message", "Feature-side criss-cross merge", mainSide);
+        git("switch", "main");
+        git("merge", "--no-ff", "--message", "Main-side criss-cross merge", featureSide);
+        git("tag", "v9.9.9");
+        git("switch", "Feature/Criss__Cross");
+        Files.writeString(projectDirectory.resolve("feature-head.txt"), "head\n");
+        git("add", "feature-head.txt");
+        git("commit", "--message", "Feature head");
+        String head = git("rev-parse", "HEAD").trim();
+        assertEquals("", git("status", "--porcelain"));
+
+        BuildResult result = runVersionTask();
+
+        String expectedVersion = "1.3.0-dev.feature-criss-cross.2+" + head;
+        assertEquals(expectedVersion, reportedVersion(result, "root"));
+        assertEquals(expectedVersion, reportedVersion(result, "child"));
+    }
+
+    @Test
     void rejectsBranchWithEmptyNormalizedIdentity() throws IOException, InterruptedException {
         writeMultiProjectFixture();
 
