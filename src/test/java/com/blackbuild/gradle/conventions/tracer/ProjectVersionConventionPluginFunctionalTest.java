@@ -205,6 +205,36 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
+    void assignsReleaseLineFeatureVersionWhenMainIsUnrelated() throws IOException, InterruptedException {
+        writeMultiProjectFixture();
+
+        git("init", "--initial-branch=release/1.2.x");
+        git("config", "user.name", "Gradle Conventions Test");
+        git("config", "user.email", "gradle-conventions@example.invalid");
+        git("add", ".");
+        git("commit", "--message", "Release 1.2.3");
+        git("tag", "v1.2.3");
+        Files.writeString(projectDirectory.resolve("maintenance.txt"), "maintenance\n");
+        git("add", "maintenance.txt");
+        git("commit", "--message", "Maintenance development commit");
+        git("switch", "--create", "Feature/Release-Fix");
+        Files.writeString(projectDirectory.resolve("feature.txt"), "feature\n");
+        git("add", "feature.txt");
+        git("commit", "--message", "Feature commit");
+        String tree = git("write-tree").trim();
+        String unrelatedMain = git("commit-tree", tree, "-m", "Unrelated main").trim();
+        git("branch", "main", unrelatedMain);
+        String head = git("rev-parse", "HEAD").trim();
+        assertEquals("", git("status", "--porcelain"));
+
+        BuildResult result = runVersionTask();
+
+        String expectedVersion = "1.2.4-dev.feature-release-fix.1+" + head;
+        assertEquals(expectedVersion, reportedVersion(result, "root"));
+        assertEquals(expectedVersion, reportedVersion(result, "child"));
+    }
+
+    @Test
     void rejectsBranchWithEmptyNormalizedIdentity() throws IOException, InterruptedException {
         writeMultiProjectFixture();
 

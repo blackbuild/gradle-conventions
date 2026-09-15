@@ -76,7 +76,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             "refs/heads/main",
             "refs/heads/release/"
         )) {
-            for (String mergeBase : gitLines(project, "merge-base", "--all", line, "HEAD")) {
+            for (String mergeBase : mergeBases(project, line)) {
                 int distance = firstParentPath.indexOf(mergeBase);
                 if (distance >= 0) {
                     candidates.add(new ForkPoint(line, mergeBase, distance));
@@ -171,6 +171,19 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             );
         }
         return output.getStandardOutput().getAsText().get().trim();
+    }
+
+    private List<String> mergeBases(Project project, String line) {
+        ExecOutput output = tryGit(project, "merge-base", "--all", line, "HEAD");
+        int exitCode = output.getResult().get().getExitValue();
+        String standardOutput = output.getStandardOutput().getAsText().get().trim();
+        if (exitCode == 1 && standardOutput.isEmpty()) {
+            return List.of();
+        }
+        if (exitCode != 0) {
+            throw new GradleException("Git merge-base failed while resolving local line '" + line + "'.");
+        }
+        return standardOutput.isEmpty() ? List.of() : standardOutput.lines().toList();
     }
 
     private ExecOutput tryGit(Project project, String... arguments) {
