@@ -7,6 +7,7 @@ import org.gradle.process.ExecOutput;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -43,11 +44,82 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         String head = headCheck.getStandardOutput().getAsText().get().trim().toLowerCase(Locale.ROOT);
 
         String branch = currentBranch(project);
-        if (!branch.equals("main")) {
-            throw new GradleException("The project-version tracer supports only the named main branch.");
+        String version;
+        if (branch.equals("main")) {
+            version = mainVersion(project, head);
+        } else {
+            version = featureVersion(project, branch, head);
         }
 
-        String nearestFinalTagOrHead = git(
+        project.allprojects(candidate -> candidate.setVersion(version));
+    }
+
+    private String mainVersion(Project project, String head) {
+        String versionCore = mainVersionCore(project, "HEAD");
+        String nearestFinalTagOrHead = nearestFinalTagOrCommit(project, "HEAD");
+        String distance = FINAL_TAG.matcher(nearestFinalTagOrHead).matches()
+            ? git(project, "rev-list", "--first-parent", "--count", nearestFinalTagOrHead + "..HEAD")
+            : git(project, "rev-list", "--first-parent", "--count", "HEAD");
+        return versionCore + "-dev." + distance + "+" + head;
+    }
+
+    private String featureVersion(Project project, String branch, String head) {
+        String normalizedBranch = normalizeBranch(branch);
+        List<String> firstParentPath = gitLines(project, "rev-list", "--first-parent", "HEAD");
+        List<ForkPoint> candidates = new ArrayList<>();
+
+        for (String line : gitLines(
+            project,
+            "for-each-ref",
+            "--format=%(refname:short)",
+            "refs/heads/main",
+            "refs/heads/release/"
+        )) {
+            for (String mergeBase : gitLines(project, "merge-base", "--all", line, "HEAD")) {
+                int distance = firstParentPath.indexOf(mergeBase);
+                if (distance >= 0) {
+                    candidates.add(new ForkPoint(line, mergeBase, distance));
+                }
+            }
+        }
+
+        if (candidates.isEmpty()) {
+            throw new GradleException(
+                "Cannot resolve branch '" + branch + "' to a local main or release line on its first-parent path."
+            );
+        }
+
+        candidates.sort(Comparator.comparingInt(ForkPoint::distance));
+        ForkPoint forkPoint = candidates.get(0);
+        if (candidates.size() > 1 && candidates.get(1).distance() == forkPoint.distance()) {
+            throw new GradleException(
+                "Branch '" + branch + "' has multiple equally near local main or release line fork points."
+            );
+        }
+        if (!forkPoint.line().equals("main")) {
+            throw new GradleException("The project-version tracer does not yet support release-line feature branches.");
+        }
+
+        return mainVersionCore(project, forkPoint.commit())
+            + "-dev."
+            + normalizedBranch
+            + "."
+            + forkPoint.distance()
+            + "+"
+            + head;
+    }
+
+    private String mainVersionCore(Project project, String start) {
+        String nearestFinalTagOrHead = nearestFinalTagOrCommit(project, start);
+        Matcher finalTag = FINAL_TAG.matcher(nearestFinalTagOrHead);
+        if (finalTag.matches()) {
+            return finalTag.group(1) + "." + (Integer.parseInt(finalTag.group(2)) + 1) + ".0";
+        }
+        return "0.1.0";
+    }
+
+    private String nearestFinalTagOrCommit(Project project, String start) {
+        return git(
             project,
             "describe",
             "--first-parent",
@@ -58,21 +130,23 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             "*-*",
             "--abbrev=0",
             "--always",
-            "HEAD"
+            start
         );
-        Matcher finalTag = FINAL_TAG.matcher(nearestFinalTagOrHead);
-        String versionCore;
-        String distance;
-        if (finalTag.matches()) {
-            versionCore = finalTag.group(1) + "." + (Integer.parseInt(finalTag.group(2)) + 1) + ".0";
-            distance = git(project, "rev-list", "--first-parent", "--count", nearestFinalTagOrHead + "..HEAD");
-        } else {
-            versionCore = "0.1.0";
-            distance = git(project, "rev-list", "--first-parent", "--count", "HEAD");
-        }
-        String version = versionCore + "-dev." + distance + "+" + head;
+    }
 
-        project.allprojects(candidate -> candidate.setVersion(version));
+    private String normalizeBranch(String branch) {
+        String normalized = branch.toLowerCase(Locale.ROOT)
+            .replaceAll("[^a-z0-9]+", "-")
+            .replaceAll("(^-|-$)", "");
+        if (normalized.isEmpty()) {
+            throw new GradleException("Branch '" + branch + "' has an empty normalized branch identity.");
+        }
+        return normalized;
+    }
+
+    private List<String> gitLines(Project project, String... arguments) {
+        String output = git(project, arguments);
+        return output.isEmpty() ? List.of() : output.lines().toList();
     }
 
     private String currentBranch(Project project) {
@@ -102,5 +176,8 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         ExecOutput output = tryGit(project, arguments);
         output.getResult().get().assertNormalExitValue();
         return output.getStandardOutput().getAsText().get().trim();
+    }
+
+    private record ForkPoint(String line, String commit, int distance) {
     }
 }

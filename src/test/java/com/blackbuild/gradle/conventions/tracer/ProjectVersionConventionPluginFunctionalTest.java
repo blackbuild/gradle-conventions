@@ -143,6 +143,36 @@ class ProjectVersionConventionPluginFunctionalTest {
         assertTrue(result.getOutput().contains("Create the initial commit before running Gradle."), result.getOutput());
     }
 
+    @Test
+    void assignsNormalizedFeatureVersionInheritedFromMainFork() throws IOException, InterruptedException {
+        writeMultiProjectFixture();
+
+        git("init", "--initial-branch=main");
+        git("config", "user.name", "Gradle Conventions Test");
+        git("config", "user.email", "gradle-conventions@example.invalid");
+        git("add", ".");
+        git("commit", "--message", "Tagged fixture");
+        git("tag", "v1.2.3");
+        Files.writeString(projectDirectory.resolve("main-change.txt"), "main\n");
+        git("add", "main-change.txt");
+        git("commit", "--message", "Main development commit");
+        git("switch", "--create", "Feature/Improve__Docs");
+        Files.writeString(projectDirectory.resolve("first-feature-change.txt"), "first\n");
+        git("add", "first-feature-change.txt");
+        git("commit", "--message", "First feature commit");
+        Files.writeString(projectDirectory.resolve("second-feature-change.txt"), "second\n");
+        git("add", "second-feature-change.txt");
+        git("commit", "--message", "Second feature commit");
+        String head = git("rev-parse", "HEAD").trim();
+        assertEquals("", git("status", "--porcelain"));
+
+        BuildResult result = runVersionTask();
+
+        String expectedVersion = "1.3.0-dev.feature-improve-docs.2+" + head;
+        assertEquals(expectedVersion, reportedVersion(result, "root"));
+        assertEquals(expectedVersion, reportedVersion(result, "child"));
+    }
+
     private void writeMultiProjectFixture() throws IOException {
         Files.writeString(
             projectDirectory.resolve("settings.gradle"),
