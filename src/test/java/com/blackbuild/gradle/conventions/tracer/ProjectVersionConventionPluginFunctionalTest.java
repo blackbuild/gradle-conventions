@@ -156,7 +156,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         Files.writeString(projectDirectory.resolve("main-change.txt"), "main\n");
         git("add", "main-change.txt");
         git("commit", "--message", "Main development commit");
-        git("switch", "--create", "Feature/Improve__Docs");
+        git("switch", "--create", "___Feature/Improve__Docs___");
         Files.writeString(projectDirectory.resolve("first-feature-change.txt"), "first\n");
         git("add", "first-feature-change.txt");
         git("commit", "--message", "First feature commit");
@@ -202,6 +202,61 @@ class ProjectVersionConventionPluginFunctionalTest {
         String expectedVersion = "1.2.4-dev.bug-fix-thing.1+" + head;
         assertEquals(expectedVersion, reportedVersion(result, "root"));
         assertEquals(expectedVersion, reportedVersion(result, "child"));
+    }
+
+    @Test
+    void rejectsBranchWithEmptyNormalizedIdentity() throws IOException, InterruptedException {
+        writeMultiProjectFixture();
+
+        git("init", "--initial-branch=main");
+        git("config", "user.name", "Gradle Conventions Test");
+        git("config", "user.email", "gradle-conventions@example.invalid");
+        git("add", ".");
+        git("commit", "--message", "Initial fixture");
+        git("switch", "--create", "___");
+
+        BuildResult result = runVersionTaskAndFail();
+
+        assertTrue(result.getOutput().contains("Branch '___' has an empty normalized branch identity."));
+    }
+
+    @Test
+    void rejectsFeatureBranchWithoutEligibleLocalLine() throws IOException, InterruptedException {
+        writeMultiProjectFixture();
+
+        git("init", "--initial-branch=Feature/Isolated");
+        git("config", "user.name", "Gradle Conventions Test");
+        git("config", "user.email", "gradle-conventions@example.invalid");
+        git("add", ".");
+        git("commit", "--message", "Isolated feature commit");
+
+        BuildResult result = runVersionTaskAndFail();
+
+        assertTrue(result.getOutput().contains(
+            "Cannot resolve branch 'Feature/Isolated' to a local main or release line on its first-parent path."
+        ));
+    }
+
+    @Test
+    void rejectsEquallyNearLineForkPoints() throws IOException, InterruptedException {
+        writeMultiProjectFixture();
+
+        git("init", "--initial-branch=main");
+        git("config", "user.name", "Gradle Conventions Test");
+        git("config", "user.email", "gradle-conventions@example.invalid");
+        git("add", ".");
+        git("commit", "--message", "Shared line fork point");
+        git("branch", "release/1.2.x");
+        git("switch", "--create", "Feature/Ambiguous");
+        Files.writeString(projectDirectory.resolve("feature.txt"), "feature\n");
+        git("add", "feature.txt");
+        git("commit", "--message", "Feature commit");
+
+        BuildResult result = runVersionTaskAndFail();
+
+        assertTrue(result.getOutput().contains(
+            "Branch 'Feature/Ambiguous' has multiple equally near local main or release line fork points."
+        ));
     }
 
     private void writeMultiProjectFixture() throws IOException {
