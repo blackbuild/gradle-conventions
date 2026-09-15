@@ -132,19 +132,22 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
     }
 
     private String nearestFinalTagOrCommit(Project project, String start) {
-        return git(
-            project,
-            "describe",
-            "--first-parent",
-            "--tags",
-            "--match",
-            "v[0-9]*.[0-9]*.[0-9]*",
-            "--exclude",
-            "*-*",
-            "--abbrev=0",
-            "--always",
-            start
-        );
+        List<String> firstParentPath = gitLines(project, "rev-list", "--first-parent", start);
+        String nearest = start;
+        int nearestDistance = Integer.MAX_VALUE;
+
+        for (String tag : gitLines(project, "tag", "--list")) {
+            if (!FINAL_TAG.matcher(tag).matches()) {
+                continue;
+            }
+            String tagCommit = git(project, "rev-list", "--max-count=1", tag);
+            int distance = firstParentPath.indexOf(tagCommit);
+            if (distance >= 0 && distance < nearestDistance) {
+                nearest = tag;
+                nearestDistance = distance;
+            }
+        }
+        return nearest;
     }
 
     private String normalizeBranch(String branch) {

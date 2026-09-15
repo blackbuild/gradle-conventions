@@ -200,6 +200,37 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
+    void ignoresMalformedNearerTagWhenInheritingMainLine() throws IOException, InterruptedException {
+        writeMultiProjectFixture();
+
+        git("init", "--initial-branch=main");
+        git("config", "user.name", "Gradle Conventions Test");
+        git("config", "user.email", "gradle-conventions@example.invalid");
+        git("add", ".");
+        git("commit", "--message", "Canonical release");
+        git("tag", "v1.2.3");
+        Files.writeString(projectDirectory.resolve("malformed-tag.txt"), "malformed\n");
+        git("add", "malformed-tag.txt");
+        git("commit", "--message", "Malformed tag target");
+        git("tag", "v9.9.9suffix");
+        Files.writeString(projectDirectory.resolve("main-fork.txt"), "fork\n");
+        git("add", "main-fork.txt");
+        git("commit", "--message", "Feature fork point");
+        git("switch", "--create", "Feature/Tag-Filter");
+        Files.writeString(projectDirectory.resolve("feature.txt"), "feature\n");
+        git("add", "feature.txt");
+        git("commit", "--message", "Feature commit");
+        String head = git("rev-parse", "HEAD").trim();
+        assertEquals("", git("status", "--porcelain"));
+
+        BuildResult result = runVersionTask();
+
+        String expectedVersion = "1.3.0-dev.feature-tag-filter.1+" + head;
+        assertEquals(expectedVersion, reportedVersion(result, "root"));
+        assertEquals(expectedVersion, reportedVersion(result, "child"));
+    }
+
+    @Test
     void assignsBugVersionInheritedFromReleaseLineFork() throws IOException, InterruptedException {
         writeMultiProjectFixture();
 
