@@ -2,7 +2,7 @@ plugins {
     id "java-gradle-plugin"
 }
 
-group = "com.blackbuild.gradle.conventions"
+group = "com.blackbuild.takt"
 version = "0.0.0-SNAPSHOT"
 
 repositories {
@@ -70,8 +70,8 @@ tasks.named("check") {
 gradlePlugin {
     plugins {
         tracer {
-            id = "com.blackbuild.gradle-conventions.tracer"
-            implementationClass = "com.blackbuild.gradle.conventions.tracer.ConventionTracerPlugin"
+            id = "com.blackbuild.takt.tracer"
+            implementationClass = "com.blackbuild.takt.tracer.ConventionTracerPlugin"
         }
     }
 }

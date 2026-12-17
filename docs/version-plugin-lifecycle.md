@@ -17,7 +17,7 @@ the previous named-line tip as first parent. Merging the line into a feature and
 back into the line violates this repository guardrail. Adapters enforce it.
 
 The shared calculator uses local Git and performs read-only checks. Engineering Baseline owns shared release
-choreography and authorization policy. Gradle Conventions owns the calculator and fixture evidence. Adapters
+choreography and authorization policy. Takt owns the calculator and fixture evidence. Adapters
 own clean-source and publication grants, tag creation and verification, remote tag and registry uniqueness,
 external qualification, workflows, and adoption.
 

@@ -1,4 +1,4 @@
-package com.blackbuild.gradle.conventions.tracer;
+package com.blackbuild.takt.tracer;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
@@ -23,14 +23,14 @@ class ConventionTracerPluginFunctionalTest {
         Files.writeString(projectDirectory.resolve("settings.gradle"), "rootProject.name = 'fixture'\n");
         Files.writeString(
             projectDirectory.resolve("build.gradle"),
-            "plugins { id 'com.blackbuild.gradle-conventions.tracer' }\n"
+            "plugins { id 'com.blackbuild.takt.tracer' }\n"
         );
 
         BuildResult firstRun = runner().build();
 
         assertEquals(TaskOutcome.SUCCESS, firstRun.task(":verifyConventionTracer").getOutcome());
         Path marker = projectDirectory.resolve("build/conventions-tracer/marker.txt");
-        assertEquals("gradle-conventions tracer\n", Files.readString(marker));
+        assertEquals("takt tracer\n", Files.readString(marker));
 
         BuildResult secondRun = runner().build();
 

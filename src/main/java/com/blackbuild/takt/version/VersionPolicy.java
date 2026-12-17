@@ -1,4 +1,4 @@
-package com.blackbuild.gradle.conventions.tracer;
+package com.blackbuild.takt.version;
 
 import org.gradle.api.GradleException;
 import org.gradle.api.provider.Property;

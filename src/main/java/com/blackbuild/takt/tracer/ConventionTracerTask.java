@@ -1,4 +1,4 @@
-package com.blackbuild.gradle.conventions.tracer;
+package com.blackbuild.takt.tracer;
 
 import org.gradle.api.DefaultTask;
 import org.gradle.api.file.RegularFileProperty;
@@ -19,6 +19,6 @@ public abstract class ConventionTracerTask extends DefaultTask {
     void writeMarker() throws IOException {
         Path marker = getMarkerFile().get().getAsFile().toPath();
         Files.createDirectories(marker.getParent());
-        Files.writeString(marker, "gradle-conventions tracer\n", StandardCharsets.UTF_8);
+        Files.writeString(marker, "takt tracer\n", StandardCharsets.UTF_8);
     }
 }

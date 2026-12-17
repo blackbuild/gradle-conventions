@@ -10,9 +10,10 @@
 ## Purpose and boundaries
 
 This is an execution ledger for the credentials-free project-version convention.  Each slice proves one externally
-observable rule with a real Git-backed Gradle TestKit fixture before the next rule is admitted.  It does not authorize a
-production plugin ID, publication coordinate, publication, tag creation, credentials, workflow changes, or consumer
-adoption.  Repository adapters keep those decisions.
+observable rule with a real Git-backed Gradle TestKit fixture before the next rule is admitted. The
+[production admission brief](version-plugin-production-admission.md) records the selected Takt identity.
+Production marker registration, publication, tag creation, credentials, workflow changes, and consumer
+adoption require separate admission or authority from their respective owners.
 
 The calculator stays a deep module: consumers observe a uniform root/subproject `project.version` and later a
 `printVersion` and a read-only local release check.  Fixtures observe Gradle behavior rather than implementation classes.  All Git observation is

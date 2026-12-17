@@ -1,7 +1,7 @@
 # Version convention production admission
 
-Decision brief for Gradle Conventions Hive, 2026-12-17. Maintainer approval is pending for the public identity,
-distribution route, and first suite release version.
+Decision brief for Gradle Conventions Hive, 2026-12-17. The maintainer selected Takt for the suite.
+Distribution, the first suite release version, and production marker admission remain open.
 
 ## Delivered calculator and evidence
 
@@ -28,46 +28,49 @@ supersedes earlier task and input proposals in [ADR 0003](adr/0003-credentials-f
 
 ## Current packaging and proposed stable interface
 
-The [single-project build](../settings.gradle) is named `gradle-conventions`. Its [build script](../build.gradle)
-applies `java-gradle-plugin`, sets group `com.blackbuild.gradle.conventions` and version `0.0.0-SNAPSHOT`,
+The [single-project build](../settings.gradle) is named `takt`. Its [build script](../build.gradle)
+applies `java-gradle-plugin`, sets group `com.blackbuild.takt` and version `0.0.0-SNAPSHOT`,
 and uses Maven Central for the build's test dependencies. The only Gradle plugin declaration generates the
-descriptor for `com.blackbuild.gradle-conventions.tracer`, implemented by `ConventionTracerPlugin`.
-The calculator's [test-only descriptor](../src/test/plugin-resources/META-INF/gradle-plugins/com.blackbuild.gradle-conventions.test.project-version.properties)
+descriptor for `com.blackbuild.takt.tracer`, implemented by `ConventionTracerPlugin`.
+The calculator's [test-only descriptor](../src/test/plugin-resources/META-INF/gradle-plugins/com.blackbuild.takt.test.version.properties)
 is added by `pluginUnderTestMetadata` for TestKit's `withPluginClasspath()`. Its ID is
-`com.blackbuild.gradle-conventions.test.project-version` and its target is
-`com.blackbuild.gradle.conventions.tracer.ProjectVersionConventionPlugin`. The build has no publishing plugin,
+`com.blackbuild.takt.test.version` and its target is
+`com.blackbuild.takt.version.ProjectVersionConventionPlugin`. The build has no publishing plugin,
 production calculator descriptor, or Maven plugin marker.
 
-Keep one deep version module in the existing Gradle Conventions project and release lifecycle. Its depth comes
+Keep one deep version module in the Takt project and release lifecycle. Its depth comes
 from hiding Git observation and lifecycle-rule complexity behind root application, a shared version value, and
-two local queries plus the narrowly scoped policy extension. Use `com.blackbuild.gradle.conventions.version`
-for the calculator and policy implementation when admitting the production declaration. The JAR descriptor
-`META-INF/gradle-plugins/<id>.properties` names the implementation class. The Maven marker
+two local queries plus the narrowly scoped policy extension. The calculator and policy implementation use
+`com.blackbuild.takt.version`. The JAR descriptor `META-INF/gradle-plugins/<id>.properties` names the implementation class. The Maven marker
 `<id>:<id>.gradle.plugin:<suite-version>` points to the exact implementation coordinate. Document the extension's
 supported DSL members and ordering, with Java classes, Git readers, and internal state kept outside the consumer
 interface. [Gradle plugin marker documentation](https://docs.gradle.org/current/userguide/plugins_intermediate.html#sec:plugin_markers)
 
-## Identity options
+## Accepted Takt identity
 
-| Candidate plugin ID | Implementation coordinate | Compatibility and collision considerations |
-| --- | --- | --- |
-| `com.blackbuild.gradle-conventions.project-version` | `com.blackbuild.gradle.conventions:gradle-conventions:<suite-version>` | Matches the existing tracer family and test ID vocabulary. Reuses the current group, project and suite cadence. Check ownership and collisions for the hyphenated plugin namespace and the suite coordinate. |
-| `com.blackbuild.gradle.conventions.project-version` | `com.blackbuild.gradle.conventions:gradle-conventions:<suite-version>` | Aligns the plugin namespace with the Maven group and Java namespace. Introduces a second plugin prefix alongside the tracer. Verify control of the dotted namespace and the same suite coordinate. |
-| `com.blackbuild.gradle-conventions.project-version` | `com.blackbuild.gradle.conventions:gradle-conventions-project-version:<suite-version>` | A dedicated implementation artifact could isolate the tracer but adds a module and coordinate to maintain. Check the same marker namespace and the additional artifact name. Keep a single suite version even with separate artifacts. |
+| Surface | Accepted name |
+| --- | --- |
+| Suite and public description | Takt, described as Takt for Gradle |
+| GitHub repository target | `blackbuild/takt` |
+| Suite implementation artifact | `com.blackbuild.takt:takt:<suite-version>` |
+| Java package prefix | `com.blackbuild.takt` |
+| Gradle plugin ID prefix | `com.blackbuild.takt.` |
+| Production version plugin ID | `com.blackbuild.takt.version` |
+| Production version plugin marker | `com.blackbuild.takt.version:com.blackbuild.takt.version.gradle.plugin:<suite-version>` |
 
-Recommend the first pair for maintainer selection. It matches the existing build and ID family and preserves
-the single suite release model in [ADR 0001](adr/0001-publish-shared-gradle-convention-plugins.md) and ADR 0003.
-Before approval, confirm control of the plugin namespace, marker coordinate and implementation group/artifact in
-the intended distribution route. Check the exact first version for prior use and existing in-JAR descriptors,
-plus clashes with adapter task/extension names and competing version assignment. A public ID or coordinate change
-would require an explicit consumer migration. Keep the existing test-only ID as harness wiring if needed. If the
-suite JAR still contains the tracer descriptor, treat it as unsupported and require the artifact evidence to
-allowlist only the calculator's external marker. A fixture should detect an accidental tracer marker.
+The accepted name applies to the whole suite, with one artifact and one release cadence.
+[ADR 0001](adr/0001-publish-shared-gradle-convention-plugins.md) and ADR 0003 record the basis for suite placement.
+The GitHub repository rename requires separate delivery authority. Existing issue and PR links record historical evidence.
 
-## Next technical admission after identity approval
+Before publication, confirm control of the plugin namespace, marker coordinate and implementation group and artifact
+in the intended distribution route. Check the first release version for prior use and, before adoption,
+check for adapter task and extension collisions and competing version assignment. The tracer stays internal. The
+artifact fixture should allow only the production version plugin's external marker and detect an accidental tracer marker.
+
+## Next technical admission
 
 1. **Production marker fixture.** Start red with a separate root-plus-child Gradle TestKit consumer using
-   `plugins { id '<approved-id>' version '<exact-version>' }`. Point its `pluginManagement` only at a temporary
+   `plugins { id 'com.blackbuild.takt.version' version '<exact-version>' }`. Point its `pluginManagement` only at a temporary
    file-backed Maven layout. Resolve the real production JAR through its marker POM, without TestKit classpath
    injection, a composite build, or resolution overrides. Prove the same committed root, child and `printVersion`
    values on the existing Gradle 9.7.1 JDK 17 and 21 lanes. Prove a missing marker fails resolution, keep the full
@@ -90,7 +93,7 @@ allowlist only the calculator's external marker. A fixture should detect an acci
 
 | Owner | Prerequisite |
 | --- | --- |
-| Gradle Conventions maintainer | Approve the public identity, package/descriptor placement, exact first suite version and compatibility promise. Own local marker and artifact evidence. Separately authorize delivery of the suite's own release through its owning release process. |
+| Takt maintainer | Admit the production marker and approve the exact first suite version and compatibility promise. Own local marker and artifact evidence. Separately authorize delivery of the suite's own release through its owning release process. |
 | Engineering Baseline | Own shared release choreography, authorization and credential policy, versioned documentation and Central-resilience policy. |
 | Owning release operators | Obtain explicit publication authority and choose the registry, credential and signing arrangements, release workflow, and any Central-resilience operations under the shared policy. This is separate release work outside calculator admission. |
 | Individual adapter owners | Choose whether and when to adopt. Own local readiness, configuration, workflows, credentials, signing, registries, release guards, rollout and rollback. |
