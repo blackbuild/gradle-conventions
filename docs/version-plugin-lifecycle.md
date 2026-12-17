@@ -108,6 +108,10 @@ checkouts, including when a final tag closes the cycle. Apply the same version t
 `printVersion`. Restoring a clean worktree restores the clean identity. All checkout-context and lifecycle
 validation still applies.
 
+The convention invokes `git status` directly, with optional locks and the filesystem-monitor hook disabled.
+It assumes trusted Git configuration, including any configured clean filters Git can run when comparing
+worktree contents with the index.
+
 Both `canRelease` and `buildFinal` reject a dirty worktree through the same local preflight, without printing
 a proposed version or selecting an exact final. `canRelease` checks the worktree when the task runs, and
 `buildFinal` checks it when selecting the final version during configuration. This check keeps the identity
