@@ -84,6 +84,9 @@ class ProjectVersionConventionPluginFunctionalTest {
         assertFinalBuildFailure("current canRelease final proposal '2.0.0'", "-PfinalCommit=" + commit, "-PfinalLine=main");
         assertFinalBuildFailure("requires canRelease final", finalInputs(commit, "main", "2.0.0", "-Pversion.stage=candidate"));
 
+        assertFinalBuildFailure("The final version is already selected",
+            finalInputs(commit, "main", "2.0.0", "-PselectTwice"));
+
         git("commit", "--allow-empty", "-m", "New candidate commit");
         assertFinalBuildFailure("full HEAD SHA", finalInputs(commit, "main", "2.0.0"));
     }
@@ -94,18 +97,24 @@ class ProjectVersionConventionPluginFunctionalTest {
         annotate("v2.0.0");
         git("switch", "-c", "release/2.0.x");
         git("commit", "--allow-empty", "-m", "First patch");
+        Files.writeString(projectDirectory.resolve("build.gradle"), """
+
+            versionPolicy {
+                if (providers.gradleProperty('requireFixtureMaintenanceRc').present) {
+                    requireMaintenanceRc = true
+                }
+            }
+            """, StandardOpenOption.APPEND);
         writeFinalBuildAdapter();
         var inputs = finalInputs(head(), "release/2.0.x", "2.0.1");
 
         assertVersion("2.0.1", inputs);
+        assertEquals("2.0.1/2.0.1" + System.lineSeparator(), versionRunner("buildFinal", inputs).build().getOutput());
         assertVersion("2.0.1-rc.1");
-        Path script = projectDirectory.resolve("build.gradle");
-        Files.writeString(script, Files.readString(script).replace("if (providers.gradleProperty('finalCommit')", """
-            versionPolicy { requireMaintenanceRc = true }
-            if (providers.gradleProperty('finalCommit')"""));
-        assertFinalBuildFailure("requires annotated tag 'v2.0.1-rc.1'", inputs);
+        var requireRc = finalInputs(head(), "release/2.0.x", "2.0.1", "-PrequireFixtureMaintenanceRc");
+        assertFinalBuildFailure("requires annotated tag 'v2.0.1-rc.1'", requireRc);
         annotate("v2.0.1-rc.1");
-        assertVersion("2.0.1", inputs);
+        assertVersion("2.0.1", requireRc);
 
         git("checkout", "--detach");
         assertFinalBuildFailure("Check out the named release line",
@@ -134,8 +143,14 @@ class ProjectVersionConventionPluginFunctionalTest {
 
             if (providers.gradleProperty('finalCommit').present || providers.gradleProperty('finalLine').present
                 || providers.gradleProperty('finalVersion').present) {
-                versionPolicy.buildFinal(providers.gradleProperty('finalCommit').orNull,
-                    providers.gradleProperty('finalLine').orNull, providers.gradleProperty('finalVersion').orNull)
+                def selectFinal = {
+                    versionPolicy.buildFinal(providers.gradleProperty('finalCommit').orNull,
+                        providers.gradleProperty('finalLine').orNull, providers.gradleProperty('finalVersion').orNull)
+                }
+                selectFinal()
+                if (providers.gradleProperty('selectTwice').present) {
+                    selectFinal()
+                }
                 def configuredVersions = "${version}/${project(':child').version}"
                 tasks.register('buildFinal') {
                     doLast { println configuredVersions }

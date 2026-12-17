@@ -68,7 +68,6 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         policy.finalBuild = (commit, line, expectedVersion) -> {
             String exact = selectFinal(project, policy, commit, line, expectedVersion);
             selectedVersion.set(exact);
-            selectedVersion.finalizeValue();
             project.allprojects(candidate -> candidate.setVersion(exact));
         };
         project.getTasks().register("canRelease", task -> {
@@ -129,6 +128,10 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             if (!exact.equals(expectedVersion)) {
                 throw new GradleException("Expected version must match current canRelease final proposal '" + exact
                     + "'. Refresh the expected final version before building.");
+            }
+            if (!head.equals(git(project, "rev-parse", "--verify", "HEAD")) || !line.equals(namedCheckout(project))) {
+                throw new GradleException("HEAD or its branch changed during final preflight. "
+                    + "Restore the intended checkout and rerun the build.");
             }
             requireRc.finalizeValue();
             return exact;
