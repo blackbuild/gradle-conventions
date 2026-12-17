@@ -28,6 +28,10 @@ full_object_id() {
 
 allow_git() {
   case "$1" in
+    --no-optional-locks)
+      [ "$#" -eq 8 ] && [ "$2" = -c ] && [ "$3" = core.fsmonitor=false ] && [ "$4" = status ] &&
+        [ "$5" = --porcelain=v1 ] && [ "$6" = -z ] &&
+        [ "$7" = --untracked-files=normal ] && [ "$8" = --ignore-submodules=none ] ;;
     rev-parse)
       case "$#:$2" in
         2:--is-inside-work-tree | 2:--is-shallow-repository) return 0 ;;

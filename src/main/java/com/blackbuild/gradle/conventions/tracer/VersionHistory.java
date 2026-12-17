@@ -124,7 +124,11 @@ final class VersionHistory {
         };
     }
 
-    ReleaseProposal releaseProposal(String line, String request) {
+    ReleaseProposal releaseProposal(String line, String request, boolean dirty) {
+        if (dirty) {
+            throw new GradleException("Cannot propose a release version from a dirty Git worktree. "
+                + "Restore a clean worktree before running local release preflight.");
+        }
         State state = branchState(line, true, FinalAtHead.KEEP_CORE);
         String proposal = switch (request) {
             case "final" -> state.core().toString();
