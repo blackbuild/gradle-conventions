@@ -86,6 +86,11 @@ branch must have HEAD on its first-parent history. At a pre-final cut, the same 
 | `canRelease` | Defaults to `final`. `-Pversion.stage=milestone` or `candidate` checks the current release kind. On success, print the proposed metadata-free version on one line. Fail for ineligible stage or line, incorrect required RC evidence, or an existing local tag for the proposed identity, even when it points elsewhere. |
 | Root project extension | Two RC-before-final settings, one for `main` (default required) and one for maintenance lines (default optional). These settings affect `canRelease` only. |
 
+For fixture review, use a validated `referenceBranch` as the line context for local preflight on an untagged
+detached checkout. A tag-selected exact rebuild has no release-line context and cannot pass `canRelease`.
+With the main RC requirement disabled, a main development commit can propose a direct final. On failure,
+`canRelease` emits a diagnostic and no version line.
+
 When RC is required for a final, the expected annotated RC tag must point to the exact candidate commit at
 HEAD. The adapter may allow a maintainer to designate that commit with the RC tag without publishing an RC
 artifact, for example after a documentation-only follow-up. The tag is evidence of source identity. The

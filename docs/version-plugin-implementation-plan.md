@@ -25,7 +25,7 @@ or workflow orchestration.
 | --- | --- | --- | --- |
 | VERSION-1 | Test-only binary plugin registration and initial `main`, untagged history | Root and subproject receive `0.1.0-dev.1+<full SHA>` in a real named-branch fixture | Production plugin identity and all non-initial histories |
 | VERSION-2 | Tagged `main` history | With `v1.2.3` followed by two commits, root and subproject receive `1.3.0-dev.2+<full SHA>` | RCs, maintenance/feature lines, modes, overrides, and dirty state |
-| VERSION-3 | Unsafe repository-state rejection | Detached, shallow, missing-Git, and unborn-HEAD fixtures fail during configuration with actionable diagnostics | Any fallback or synthetic version |
+| VERSION-3 | Unsafe repository-state rejection | Delivered detached, shallow, missing-Git, and unborn-HEAD rejection; VERSION-5 supersedes detached rejection with explicit context rules | Any fallback or synthetic version |
 | VERSION-4 | Feature/bug lineage and normalized branch identity | Unique nearest eligible first-parent fork point selects `main` or `release/*`; normalized feature/bug suffix and inherited line are proven | Ambiguous/no-line fallback and adapter integration |
 | VERSION-5 lifecycle prerequisite | Record the agreed lifecycle and approve fixture expectations | Focused Spec and Standards review, then admission of the first red fixture | Resolver or task implementation |
 | VERSION-5 | Stage-aware build identity and `printVersion` | TestKit proves anchor distance zero, branch-cut ownership, detached rebuild rules, and tag-policy diagnostics | Local release preflight and final-build selection |
