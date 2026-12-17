@@ -86,7 +86,7 @@ reader of current refs cannot detect a backdated tag or prove what an earlier ch
 
 ## Checkout context and Gradle surface
 
-An eligible annotated release tag at HEAD supplies the exact build version on both named and detached checkouts.
+On a clean worktree, an eligible annotated release tag at HEAD supplies the exact build version on both named and detached checkouts.
 When several tags represent stages of the same core, final wins over RC, and RC over milestone. Conflicting cores
 or different numbers for the same stage at HEAD fail with the tag names. Stage anchors and lightweight historical
 tags cannot supply an exact identity.
@@ -100,9 +100,26 @@ For example, A has a `stage/1.4.0/candidate` anchor and both `v1.4.0-rc.0` and `
 `main` build and a detached build of A report `1.4.0`. The first untagged first-parent successor on `main`
 reports `1.5.0-dev.1+SHA`.
 
+Tracked changes, including staged changes, and new unignored files mark the ordinary build identity.
+For an ordinary development version, insert `.uncommitted` immediately before `+<full SHA>`.
+When the selected identity would otherwise be a metadata-free milestone, candidate, or exact tagged version,
+use `<selected-core>-dev.uncommitted+<full SHA>`. This preserves the selected core in named and detached
+checkouts, including when a final tag closes the cycle. Apply the same version to every project and
+`printVersion`. Restoring a clean worktree restores the clean identity. All checkout-context and lifecycle
+validation still applies.
+
+The convention invokes `git status` directly, with optional locks and the filesystem-monitor hook disabled.
+It assumes trusted Git configuration, including any configured clean filters Git can run when comparing
+worktree contents with the index.
+
+Both `canRelease` and `buildFinal` reject a dirty worktree through the same local preflight, without printing
+a proposed version or selecting an exact final. `canRelease` checks the worktree when the task runs, and
+`buildFinal` checks it when selecting the final version during configuration. This check keeps the identity
+consistent with its source. Adapters own clean-source authorization and publication guards.
+
 | Surface | Contract |
 | --- | --- |
-| `project.version` and `printVersion` | One value for root and subprojects. `printVersion --quiet` prints that value on one stdout line. At an untagged candidate anchor, the build prints `rc.0`. |
+| `project.version` and `printVersion` | One value for root and subprojects. `printVersion --quiet` prints that value on one stdout line. At an untagged candidate anchor with a clean worktree, the build prints `rc.0`. |
 | `canRelease` | Defaults to `final`. `-Pversion.stage=milestone` or `candidate` checks the current release kind. On success, print the proposed metadata-free version on one line. Fail for ineligible stage or line, incorrect required RC evidence, or an existing local tag for the proposed identity, even when it points elsewhere. |
 | Root project extension | Two RC-before-final settings, one for `main` (default required) and one for maintenance lines (default optional). These settings control local preflight. |
 
@@ -189,6 +206,7 @@ Only one Git ref has that name. The repository protects it against moves.
 | VERSION-5 | Ordinary stage identity and stdout, same-commit promotion, pre-final cut viewed from both lines, post-final maintenance candidate distance, bump reset and monotonicity, first-parent distance and no reset from prerelease tags, the historical cutover fixture matrix and hard diagnostics. Cover detached rebuild with a local branch context, missing or incompatible refs, and conflicting tags. Assert milestone, RC, and final tag precedence in named and detached checkouts, plus the first untagged successor after a final. |
 | VERSION-6 | `canRelease` default and success stdout, the proposal table above, branch-specific RC defaults and overrides, exact RC type and target, and existing identity rejection. |
 | VERSION-7 | Adapter-owned final build on main and maintenance, with uniform versions during configuration. Reject mismatched SHA, line, version or release kind, changed RC evidence, detached final selection, and a used final identity. Verify that a tagged detached rebuild still uses ordinary version selection. |
+| VERSION-8 | Mark tracked and untracked changes, restore the clean identity, and verify root, subproject, and `printVersion` agreement. Cover ordinary milestone and candidate builds, exact tagged builds including detached checkouts, and dirty rejection through both local preflight entry points. |
 
 Use ADR 0003's read-only and no-network assertions on new paths. Ref visibility, remote uniqueness, and
 qualification belong to adapter evidence during authorized adoption.

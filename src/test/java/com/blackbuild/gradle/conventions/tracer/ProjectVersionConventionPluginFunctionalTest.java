@@ -27,6 +27,25 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ProjectVersionConventionPluginFunctionalTest {
 
+    private static final String FINAL_BUILD_ADAPTER = """
+
+            if (providers.gradleProperty('finalCommit').present || providers.gradleProperty('finalLine').present
+                || providers.gradleProperty('finalVersion').present) {
+                def selectFinal = {
+                    versionPolicy.buildFinal(providers.gradleProperty('finalCommit').orNull,
+                        providers.gradleProperty('finalLine').orNull, providers.gradleProperty('finalVersion').orNull)
+                }
+                selectFinal()
+                if (providers.gradleProperty('selectTwice').present) {
+                    selectFinal()
+                }
+                def configuredVersions = "${version}/${project(':child').version}"
+                tasks.register('buildFinal') {
+                    doLast { println configuredVersions }
+                }
+            }
+            """;
+
     @TempDir
     Path projectDirectory;
 
@@ -40,11 +59,104 @@ class ProjectVersionConventionPluginFunctionalTest {
     private Map<String, String> auditedEnvironment;
 
     @Test
-    void selectsFinalDuringConfigurationAfterLocalPreflight() throws Exception {
+    void marksTrackedAndUntrackedDevelopmentChangesAndRestoresTheCleanVersion() throws Exception {
         initialize("main");
+        String sha = head();
+        Path tracked = projectDirectory.resolve("child/build.gradle");
+        Path untracked = projectDirectory.resolve("notes.txt");
+
+        assertVersion("0.1.0-dev.1+" + sha);
+        Files.writeString(tracked, "// tracked change");
+        assertVersion("0.1.0-dev.1.uncommitted+" + sha);
+        git("restore", "child/build.gradle");
+        assertVersion("0.1.0-dev.1+" + sha);
+        Files.writeString(untracked, "untracked change");
+        assertVersion("0.1.0-dev.1.uncommitted+" + sha);
+        Files.delete(untracked);
+        assertVersion("0.1.0-dev.1+" + sha);
+    }
+
+    @Test
+    void usesTheSelectedCoreForDirtyQualityAndDetachedTaggedBuilds() throws Exception {
+        initialize("main");
+        String dirty = "2.0.0-dev.uncommitted+" + head();
+        Path untracked = projectDirectory.resolve("notes.txt");
+        Files.writeString(untracked, "untracked change");
+        annotate("stage/2.0.0/milestone");
+        assertVersion(dirty);
+        assertPreflightFailure("dirty Git worktree", "-Pversion.stage=milestone");
+        annotate("stage/2.0.0/candidate");
+        assertVersion(dirty);
+        assertPreflightFailure("dirty Git worktree", "-Pversion.stage=candidate");
+
+        for (String release : List.of("2.0.0-m.0", "2.0.0-rc.0", "2.0.0")) {
+            annotate("v" + release);
+            assertVersion(dirty);
+            git("checkout", "--detach");
+            assertVersion(dirty);
+            Files.delete(untracked);
+            assertVersion(release);
+            git("switch", "main");
+            Files.writeString(untracked, "untracked change");
+        }
+    }
+
+    @Test
+    void rejectsDirtyReleasePreflightAndFinalSelectionUntilRestored() throws Exception {
+        initialize("main", FINAL_BUILD_ADAPTER);
         annotate("stage/2.0.0/candidate");
         annotate("v2.0.0-rc.0");
-        writeFinalBuildAdapter();
+        var inputs = finalInputs(head(), "main", "2.0.0");
+        assertProposal("2.0.0");
+        assertVersion("2.0.0", inputs);
+
+        Files.writeString(projectDirectory.resolve("child/build.gradle"), "// tracked change");
+        assertPreflightFailure("dirty Git worktree");
+        assertFinalBuildFailure("dirty Git worktree", inputs);
+        git("restore", "child/build.gradle");
+
+        Path untracked = projectDirectory.resolve("notes.txt");
+        Files.writeString(untracked, "untracked change");
+        assertPreflightFailure("dirty Git worktree");
+        assertFinalBuildFailure("dirty Git worktree", inputs);
+        Files.delete(untracked);
+
+        assertProposal("2.0.0");
+        assertVersion("2.0.0", inputs);
+    }
+
+    @Test
+    void rejectsReleasePreflightWhenAnEarlierTaskDirtiesTheCheckout() throws Exception {
+        initialize("main", """
+            def notes = layout.projectDirectory.file('notes.txt').asFile
+            def prepare = tasks.register('prepareFixture') {
+                doLast { notes.text = 'made dirty by the fixture' }
+            }
+            tasks.named('canRelease') { dependsOn prepare }
+            """);
+        annotate("stage/2.0.0/candidate");
+        annotate("v2.0.0-rc.0");
+
+        var before = sourceSnapshot();
+        var runner = versionRunner("canRelease", "--configuration-cache");
+        var arguments = new ArrayList<>(runner.getArguments());
+        arguments.remove("--quiet");
+        runner.withArguments(arguments);
+        for (String cacheMessage : List.of("Configuration cache entry stored.", "Reusing configuration cache.")) {
+            String output = runner.buildAndFail().getOutput();
+            assertTrue(output.contains(cacheMessage), output);
+            assertTrue(output.contains("dirty Git worktree"), output);
+            assertFalse(output.lines().anyMatch("2.0.0"::equals), output);
+            Files.delete(projectDirectory.resolve("notes.txt"));
+            assertSourceSnapshot(before);
+        }
+    }
+
+    @Test
+    void selectsFinalDuringConfigurationAfterLocalPreflight() throws Exception {
+        initialize("main", FINAL_BUILD_ADAPTER);
+        annotate("stage/2.0.0/candidate");
+        annotate("v2.0.0-rc.0");
 
         assertProposal("2.0.0");
         var before = sourceSnapshot();
@@ -62,6 +174,15 @@ class ProjectVersionConventionPluginFunctionalTest {
         assertSourceSnapshot(before);
         assertVersion("2.0.0-rc.0");
 
+        Path untracked = projectDirectory.resolve("notes.txt");
+        Files.writeString(untracked, "untracked change");
+        var dirty = sourceSnapshot();
+        String rejected = cachedBuild.buildAndFail().getOutput();
+        assertTrue(rejected.contains("dirty Git worktree"), rejected);
+        assertFalse(rejected.lines().anyMatch("2.0.0/2.0.0"::equals), rejected);
+        assertSourceSnapshot(dirty);
+        Files.delete(untracked);
+
         git("tag", "-d", "v2.0.0-rc.0");
         var afterTagRemoval = sourceSnapshot();
         String output = cachedBuild.buildAndFail().getOutput();
@@ -72,10 +193,9 @@ class ProjectVersionConventionPluginFunctionalTest {
 
     @Test
     void rejectsInputsThatDisagreeWithTheCurrentFinalPreflight() throws Exception {
-        initialize("main");
+        initialize("main", FINAL_BUILD_ADAPTER);
         annotate("stage/2.0.0/candidate");
         annotate("v2.0.0-rc.0");
-        writeFinalBuildAdapter();
         String commit = head();
 
         assertFinalBuildFailure("full HEAD SHA", finalInputs(commit.substring(0, 12), "main", "2.0.0"));
@@ -93,19 +213,16 @@ class ProjectVersionConventionPluginFunctionalTest {
 
     @Test
     void distinguishesMaintenanceFinalSelectionFromDetachedRebuilds() throws Exception {
-        initialize("main");
-        annotate("v2.0.0");
-        git("switch", "-c", "release/2.0.x");
-        git("commit", "--allow-empty", "-m", "First patch");
-        Files.writeString(projectDirectory.resolve("build.gradle"), """
-
+        initialize("main", """
             versionPolicy {
                 if (providers.gradleProperty('requireFixtureMaintenanceRc').present) {
                     requireMaintenanceRc = true
                 }
             }
-            """, StandardOpenOption.APPEND);
-        writeFinalBuildAdapter();
+            """ + FINAL_BUILD_ADAPTER);
+        annotate("v2.0.0");
+        git("switch", "-c", "release/2.0.x");
+        git("commit", "--allow-empty", "-m", "First patch");
         var inputs = finalInputs(head(), "release/2.0.x", "2.0.1");
 
         assertVersion("2.0.1", inputs);
@@ -138,27 +255,6 @@ class ProjectVersionConventionPluginFunctionalTest {
     private void assertFinalBuildFailure(String diagnostic, String... properties) throws IOException {
         String output = taskFailureOutput("printVersion", properties);
         assertTrue(output.contains(diagnostic), output);
-    }
-
-    private void writeFinalBuildAdapter() throws IOException {
-        Files.writeString(projectDirectory.resolve("build.gradle"), """
-
-            if (providers.gradleProperty('finalCommit').present || providers.gradleProperty('finalLine').present
-                || providers.gradleProperty('finalVersion').present) {
-                def selectFinal = {
-                    versionPolicy.buildFinal(providers.gradleProperty('finalCommit').orNull,
-                        providers.gradleProperty('finalLine').orNull, providers.gradleProperty('finalVersion').orNull)
-                }
-                selectFinal()
-                if (providers.gradleProperty('selectTwice').present) {
-                    selectFinal()
-                }
-                def configuredVersions = "${version}/${project(':child').version}"
-                tasks.register('buildFinal') {
-                    doLast { println configuredVersions }
-                }
-            }
-            """, StandardOpenOption.APPEND);
     }
 
     @Test
@@ -260,23 +356,27 @@ class ProjectVersionConventionPluginFunctionalTest {
 
     @Test
     void allowsMainFinalInDevelopmentWhenItsRcRequirementIsDisabled() throws Exception {
-        initialize("main");
+        initialize("main", """
+            tasks.named('canRelease').get()
+            if (providers.gradleProperty('skipMainRc').present) {
+                versionPolicy { requireMainRc = false }
+            }
+            """);
         annotate("stage/2.0.0/bump");
         git("commit", "--allow-empty", "-m", "Development work");
 
         assertPreflightFailure("requires the active candidate stage");
-        Files.writeString(projectDirectory.resolve("build.gradle"), """
-
-            tasks.named('canRelease').get()
-            versionPolicy { requireMainRc = false }
-            """, StandardOpenOption.APPEND);
-        assertProposal("2.0.0");
+        assertProposal("2.0.0", "-PskipMainRc");
         assertVersion("2.0.0-dev.1+" + head());
     }
 
     @Test
     void allowsDirectMaintenanceFinalAndRespectsItsIndependentRcOverride() throws Exception {
-        initialize("main");
+        initialize("main", """
+            if (providers.gradleProperty('requireFixtureMaintenanceRc').present) {
+                versionPolicy { requireMainRc = false; requireMaintenanceRc = true }
+            }
+            """);
         annotate("v2.0.0");
         git("switch", "-c", "release/2.0.x");
         git("commit", "--allow-empty", "-m", "First patch");
@@ -284,12 +384,10 @@ class ProjectVersionConventionPluginFunctionalTest {
 
         assertProposal("2.0.1");
         assertVersion("2.0.1-rc.2");
-        Files.writeString(projectDirectory.resolve("build.gradle"),
-            "\nversionPolicy { requireMainRc = false; requireMaintenanceRc = true }\n",
-            StandardOpenOption.APPEND);
-        assertPreflightFailure("requires annotated tag 'v2.0.1-rc.2' pointing to HEAD");
+        assertPreflightFailure("requires annotated tag 'v2.0.1-rc.2' pointing to HEAD",
+            "-PrequireFixtureMaintenanceRc");
         annotate("v2.0.1-rc.2");
-        assertProposal("2.0.1");
+        assertProposal("2.0.1", "-PrequireFixtureMaintenanceRc");
     }
 
     @Test
@@ -307,10 +405,8 @@ class ProjectVersionConventionPluginFunctionalTest {
 
     @Test
     void rejectsAFinalThatWouldIntroduceACompetingCoreAtTheCut() throws Exception {
-        initialize("main");
+        initialize("main", "\nversionPolicy { requireMainRc = false }\n");
         annotate("stage/2.0.0/cut");
-        Files.writeString(projectDirectory.resolve("build.gradle"), "\nversionPolicy { requireMainRc = false }\n",
-            StandardOpenOption.APPEND);
 
         assertPreflightFailure("Tag 'v2.1.0' conflicts with tag 'stage/2.0.0/cut' for a different core on the same commit");
         git("branch", "release/2.0.x");
@@ -1136,7 +1232,12 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     private void initialize(String branch) throws Exception {
+        initialize(branch, "");
+    }
+
+    private void initialize(String branch, String buildScript) throws Exception {
         writeMultiProjectFixture();
+        Files.writeString(projectDirectory.resolve("build.gradle"), buildScript, StandardOpenOption.APPEND);
         git("init", "--initial-branch=" + branch);
         git("config", "maintenance.auto", "false");
         git("config", "user.name", "Gradle Conventions Test");
@@ -1197,6 +1298,7 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     private void writeMultiProjectFixture() throws IOException {
+        Files.writeString(projectDirectory.resolve(".gitignore"), ".gradle/\nbuild/\n");
         Files.writeString(
             projectDirectory.resolve("settings.gradle"),
             "rootProject.name = 'fixture'\ninclude 'child'\n"

@@ -332,7 +332,11 @@ final class VersionHistory {
     record GitTag(String name, String commit, boolean annotated) {}
 
     record ReleaseProposal(String version, String missingRcEvidence) {
-        String checkedVersion(BooleanSupplier requireRc) {
+        String checkedVersion(BooleanSupplier requireRc, BooleanSupplier dirty) {
+            if (dirty.getAsBoolean()) {
+                throw new GradleException("Cannot propose a release version from a dirty Git worktree. "
+                    + "Restore a clean worktree before running local release preflight.");
+            }
             if (missingRcEvidence != null && requireRc.getAsBoolean()) {
                 throw new GradleException(missingRcEvidence);
             }
