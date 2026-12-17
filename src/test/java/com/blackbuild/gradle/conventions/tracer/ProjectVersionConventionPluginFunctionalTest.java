@@ -109,7 +109,9 @@ class ProjectVersionConventionPluginFunctionalTest {
         var inputs = finalInputs(head(), "release/2.0.x", "2.0.1");
 
         assertVersion("2.0.1", inputs);
+        var before = sourceSnapshot();
         assertEquals("2.0.1/2.0.1" + System.lineSeparator(), versionRunner("buildFinal", inputs).build().getOutput());
+        assertSourceSnapshot(before);
         assertVersion("2.0.1-rc.1");
         var requireRc = finalInputs(head(), "release/2.0.x", "2.0.1", "-PrequireFixtureMaintenanceRc");
         assertFinalBuildFailure("requires annotated tag 'v2.0.1-rc.1'", requireRc);
