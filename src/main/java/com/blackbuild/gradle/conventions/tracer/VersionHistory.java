@@ -6,6 +6,7 @@ import java.math.BigInteger;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Objects;
@@ -26,10 +27,13 @@ final class VersionHistory {
 
     private final NavigableMap<Integer, Events> events = new TreeMap<>();
     private final int tip;
+    private final Map<String, GitTag> localTags = new HashMap<>();
+    private final String head;
     private final String exactRelease;
 
     VersionHistory(List<String> firstParents, List<GitTag> tags) {
         tip = firstParents.size() - 1;
+        head = firstParents.get(0);
         Map<String, Integer> positions = new HashMap<>();
         for (int i = 0; i <= tip; i++) {
             positions.put(firstParents.get(i), tip - i);
@@ -39,6 +43,7 @@ final class VersionHistory {
             .mapToInt(tag -> positions.getOrDefault(tag.commit(), -1))
             .findFirst().orElse(-1);
         for (GitTag tag : tags) {
+            localTags.put(tag.name(), tag);
             Integer position = positions.get(tag.commit());
             if (position == null) {
                 continue;
@@ -113,9 +118,51 @@ final class VersionHistory {
         int distance = tip - state.anchor();
         return switch (state.stage()) {
             case DEV -> state.core() + "-dev." + distance + "+" + head;
-            case MILESTONE -> state.core() + "-m." + distance;
-            case CANDIDATE -> state.core() + "-rc." + distance;
+            case MILESTONE -> qualityVersion(state);
+            case CANDIDATE -> qualityVersion(state);
         };
+    }
+
+    String releaseProposal(String line, String request, boolean requireRc) {
+        State state = branchState(line, true, true);
+        String proposal = switch (request) {
+            case "final" -> state.core().toString();
+            case "milestone" -> qualityVersion(state, Stage.MILESTONE, request);
+            case "candidate" -> qualityVersion(state, Stage.CANDIDATE, request);
+            default -> throw new GradleException("Invalid version.stage '" + request
+                + "'. Use final, milestone, or candidate.");
+        };
+
+        String proposedTag = "v" + proposal;
+        if (localTags.containsKey(proposedTag)) {
+            throw new GradleException("Local tag '" + proposedTag + "' already exists for the proposed version.");
+        }
+        if (requireRc) {
+            if (state.stage() != Stage.CANDIDATE) {
+                throw new GradleException("Final release on '" + line + "' requires the active candidate stage "
+                    + "and its annotated RC tag at HEAD.");
+            }
+            String expectedTag = "v" + qualityVersion(state);
+            GitTag evidence = localTags.get(expectedTag);
+            if (evidence == null || !evidence.annotated() || !head.equals(evidence.commit())) {
+                throw new GradleException("Final release on '" + line + "' requires annotated tag '" + expectedTag
+                    + "' pointing to HEAD.");
+            }
+        }
+        return proposal;
+    }
+
+    private String qualityVersion(State state, Stage expected, String request) {
+        if (state.stage() != expected) {
+            throw new GradleException("Cannot propose a " + request + " release in the active "
+                + state.stage().name().toLowerCase(Locale.ROOT) + " stage.");
+        }
+        return qualityVersion(state);
+    }
+
+    private String qualityVersion(State state) {
+        String suffix = state.stage() == Stage.MILESTONE ? "-m." : "-rc.";
+        return state.core() + suffix + (tip - state.anchor());
     }
 
     private String selectExactRelease() {
@@ -150,12 +197,16 @@ final class VersionHistory {
         State state = forkState;
         boolean maintenance = !line.equals("main");
         for (var entry : events.tailMap(fork.tip, false).entrySet()) {
-            state = advanceLine(state, entry.getKey(), entry.getValue(), maintenance);
+            state = advanceLine(state, entry.getKey(), entry.getValue(), maintenance, false);
         }
         return forkState.core().toString();
     }
 
     private State branchState(String line, boolean requireAnchor) {
+        return branchState(line, requireAnchor, false);
+    }
+
+    private State branchState(String line, boolean requireAnchor, boolean proposingRelease) {
         boolean main = line.equals("main");
         State state = INITIAL;
         boolean ownLine = main;
@@ -169,7 +220,7 @@ final class VersionHistory {
 
             // Inherited commits use the main lifecycle until the matching handoff.
             ownLine |= matchingLine && event.establishesLine();
-            state = advanceLine(state, position, event, ownLine && !main);
+            state = advanceLine(state, position, event, ownLine && !main, proposingRelease && position == tip);
         }
         if (requireAnchor && !ownLine) {
             throw new GradleException("Release line '" + line + "' has no matching cut anchor or final tag on its first-parent history.");
@@ -177,13 +228,18 @@ final class VersionHistory {
         return state;
     }
 
-    private State advanceLine(State state, int position, Events event, boolean maintenance) {
+    private State advanceLine(State state, int position, Events event, boolean maintenance, boolean proposingRelease) {
         for (VersionTag anchor : event.orderedAnchors()) {
             state = transition(state, anchor, position, !maintenance);
         }
         VersionTag finalTag = event.tags.get(Kind.FINAL);
         if (finalTag != null && (maintenance || !event.tags.containsKey(Kind.CUT))) {
             validateFinalCore(state, finalTag);
+            if (proposingRelease) {
+                // A final at HEAD closes this core. Its successor is proposed from a descendant.
+                return finalTag.core().equals(state.core()) ? state
+                    : new State(finalTag.core(), Stage.DEV, position);
+            }
             return new State(finalTag.core().next(maintenance),
                 maintenance ? Stage.CANDIDATE : Stage.DEV, position);
         }
