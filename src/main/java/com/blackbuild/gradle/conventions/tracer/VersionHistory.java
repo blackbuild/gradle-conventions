@@ -48,7 +48,43 @@ final class VersionHistory {
                 events.computeIfAbsent(position, ignored -> new Events()).add(version);
             }
         }
+        validatePrereleaseDistances();
         exactRelease = selectExactRelease();
+    }
+
+    private void validatePrereleaseDistances() {
+        Map<Core, Integer> milestoneAnchors = new HashMap<>();
+        Map<Core, Integer> candidateAnchors = new HashMap<>();
+        for (var entry : events.entrySet()) {
+            int position = entry.getKey();
+            Events event = entry.getValue();
+            Core core = event.core();
+            if (event.tags.containsKey(Kind.MILESTONE)) {
+                milestoneAnchors.put(core, position);
+            }
+            if (event.tags.containsKey(Kind.CANDIDATE)) {
+                candidateAnchors.put(core, position);
+            }
+            if (event.tags.containsKey(Kind.CUT)) {
+                candidateAnchors.putIfAbsent(core, position);
+            }
+            checkPrereleaseDistance(event.tags.get(Kind.RELEASE_MILESTONE), milestoneAnchors.get(core), position, "m");
+            checkPrereleaseDistance(event.tags.get(Kind.RELEASE_CANDIDATE), candidateAnchors.get(core), position, "rc");
+            if (event.tags.containsKey(Kind.FINAL)) {
+                // A final implicitly anchors the next patch's maintenance candidate cycle.
+                candidateAnchors.put(core.next(true), position);
+            }
+        }
+    }
+
+    private static void checkPrereleaseDistance(VersionTag tag, Integer anchor, int position, String stage) {
+        if (tag == null || !tag.annotated() || anchor == null) {
+            return;
+        }
+        String expected = "v" + tag.core() + "-" + stage + "." + (position - anchor);
+        if (!tag.name().equals(expected)) {
+            throw invalid(tag.name(), "does not match its first-parent stage distance; expected '" + expected + "'");
+        }
     }
 
     static boolean reserved(String name) {

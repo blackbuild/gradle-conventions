@@ -484,8 +484,8 @@ class ProjectVersionConventionPluginFunctionalTest {
     @Test
     void doesNotUseAnExactPrereleaseTagAsMaintenanceAnchor() throws Exception {
         initialize("release/1.4.x");
-        annotate("v1.4.0-rc.0");
-        assertVersion("1.4.0-rc.0");
+        annotate("v1.4.0-rc.7");
+        assertVersion("1.4.0-rc.7");
         git("commit", "--allow-empty", "-m", "Untagged maintenance build");
         assertVersionFailure("release/1.4.x", "no matching cut anchor or final tag");
         annotate("stage/1.4.0/candidate");
@@ -538,6 +538,66 @@ class ProjectVersionConventionPluginFunctionalTest {
         annotate("v2.0.0-rc.1");
         git("merge", "--no-ff", "--no-edit", "side");
         assertVersion("2.0.0-rc.2");
+    }
+
+    @Test
+    void rejectsReleaseTagWhoseNumberDiffersFromItsCandidateDistance() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/candidate");
+        git("commit", "--allow-empty", "-m", "First candidate descendant");
+        annotate("v2.0.0-rc.2");
+        assertVersionFailure("v2.0.0-rc.2", "expected 'v2.0.0-rc.1'");
+        git("checkout", "--detach");
+        assertVersionFailure("v2.0.0-rc.2", "expected 'v2.0.0-rc.1'");
+
+        git("switch", "main");
+        git("commit", "--allow-empty", "-m", "Second candidate descendant");
+        assertVersionFailure("v2.0.0-rc.2", "expected 'v2.0.0-rc.1'");
+        git("tag", "-d", "v2.0.0-rc.2");
+        git("tag", "-a", "v2.0.0-rc.1", "-m", "First candidate", "HEAD^");
+        assertVersion("2.0.0-rc.2");
+    }
+
+    @Test
+    void checksMilestoneDistanceAgainstItsOwnAnchorAtCandidatePromotion() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/milestone");
+        git("commit", "--allow-empty", "-m", "Promote to candidate");
+        annotate("stage/2.0.0/candidate");
+        annotate("v2.0.0-m.0");
+        assertVersionFailure("v2.0.0-m.0", "expected 'v2.0.0-m.1'");
+        git("tag", "-d", "v2.0.0-m.0");
+        annotate("v2.0.0-m.1");
+        assertVersion("2.0.0-m.1");
+        annotate("v2.0.0-rc.1");
+        assertVersionFailure("v2.0.0-rc.1", "expected 'v2.0.0-rc.0'");
+    }
+
+    @Test
+    void checksPostFinalMaintenanceCandidateDistance() throws Exception {
+        initialize("main");
+        annotate("v1.4.0");
+        git("switch", "-c", "release/1.4.x");
+        git("commit", "--allow-empty", "-m", "First maintenance candidate");
+        annotate("v1.4.1-rc.2");
+        assertVersionFailure("v1.4.1-rc.2", "expected 'v1.4.1-rc.1'");
+        git("checkout", "--detach");
+        assertVersionFailure("v1.4.1-rc.2", "expected 'v1.4.1-rc.1'");
+        git("tag", "-d", "v1.4.1-rc.2");
+        annotate("v1.4.1-rc.1");
+        assertVersion("1.4.1-rc.1");
+    }
+
+    @Test
+    void checksPreFinalCutCandidateDistanceWithoutAnEarlierCandidateAnchor() throws Exception {
+        initialize("main");
+        annotate("stage/1.4.0/cut");
+        git("switch", "-c", "release/1.4.x");
+        annotate("v1.4.0-rc.1");
+        assertVersionFailure("v1.4.0-rc.1", "expected 'v1.4.0-rc.0'");
+        git("tag", "-d", "v1.4.0-rc.1");
+        annotate("v1.4.0-rc.0");
+        assertVersion("1.4.0-rc.0");
     }
 
     @Test

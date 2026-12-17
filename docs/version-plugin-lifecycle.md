@@ -47,6 +47,10 @@ reader of current refs cannot detect a backdated tag or prove what an earlier ch
 - Development counts from repository start, the last final, or a later `bump`. Initial main development starts
   at `0.1.0-dev.1`. A main final ordinarily advances to the next minor and a maintenance final to the next patch.
   A completed final anchors the **next** cycle. Milestone and RC release tags leave stage distance unchanged.
+  An annotated milestone or RC tag must match the first-parent distance from the applicable anchor for
+  its own core and stage. This includes implicit maintenance candidate anchors from a cut or matching
+  final. A tag without an applicable anchor keeps its exact identity. At promotion, a milestone tag
+  uses the milestone anchor even if a candidate anchor controls the branch-derived version.
 - For the same core, quality stage progression is forward. `main` may skip milestone. Any supported stage
   anchor can start a strictly higher core from any stage. For example, `stage/2.0.0/candidate` selects
   `2.0.0-rc.0` at HEAD and `2.0.0-rc.1` on its first descendant.
