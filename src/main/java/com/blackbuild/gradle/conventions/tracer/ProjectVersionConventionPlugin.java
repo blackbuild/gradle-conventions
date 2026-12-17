@@ -46,11 +46,12 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         List<VersionHistory.GitTag> tags = observeTags(project);
         boolean tagged = VersionHistory.hasAnnotatedRelease(tags, head);
         String branch = checkoutBranch(project, head, tagged);
+        VersionHistory history = new VersionHistory(path, tags);
         String version;
         if (branch == null || isLine(branch)) {
-            version = new VersionHistory(path, tags).buildVersion(branch, head);
+            version = history.buildVersion(branch, head);
         } else if (tagged) {
-            version = new VersionHistory(path, tags).buildVersion(null, head);
+            version = history.buildVersion(null, head);
         } else {
             version = featureVersion(project, branch, head, path, tags);
         }
@@ -83,7 +84,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
                     commit = peeled.getStandardOutput().getAsText().get().trim();
                 }
             }
-            if (commit == null && name.equals("version-policy/1")) {
+            if (commit == null && name.equals(VersionHistory.POLICY_TAG)) {
                 throw new GradleException("Tag '" + name + "' must peel to a commit.");
             }
             if (commit != null) {

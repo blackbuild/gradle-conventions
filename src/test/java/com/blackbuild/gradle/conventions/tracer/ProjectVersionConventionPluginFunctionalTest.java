@@ -3,6 +3,8 @@ package com.blackbuild.gradle.conventions.tracer;
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
@@ -27,6 +29,9 @@ class ProjectVersionConventionPluginFunctionalTest {
 
     @TempDir
     Path projectDirectory;
+
+    private Map<String, String> auditedEnvironment;
+    private Path auditDirectory;
 
     @Test
     void reportsCandidateAnchorAndFirstDescendantThroughBothVersionSurfaces() throws Exception {
@@ -427,12 +432,19 @@ class ProjectVersionConventionPluginFunctionalTest {
         git("checkout", "--detach");
         assertVersion("1.4.0-rc.2", "-PreferenceBranch=release/1.4.x");
         assertVersion("1.5.0-dev.0+" + head(), "-PreferenceBranch=main");
-        assertVersionFailure("refs/heads", "referenceBranch", "-PreferenceBranch=missing");
         git("switch", "main");
-        assertVersionFailure("conflicts", "referenceBranch", "-PreferenceBranch=release/1.4.x");
         git("commit", "--allow-empty", "-m", "Main after cut");
         assertVersion("1.5.0-dev.1+" + head());
+    }
+
+    @Test
+    void rejectsMissingConflictingAndOffPathReferenceBranches() throws Exception {
+        initialize("main");
+        git("branch", "release/1.4.x");
+        assertVersionFailure("conflicts", "referenceBranch", "-PreferenceBranch=release/1.4.x");
+        git("commit", "--allow-empty", "-m", "Commit outside maintenance history");
         git("checkout", "--detach");
+        assertVersionFailure("refs/heads", "referenceBranch", "-PreferenceBranch=missing");
         assertVersionFailure("first-parent", "referenceBranch", "-PreferenceBranch=release/1.4.x");
     }
 
@@ -555,19 +567,33 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
-    void usesOnlySourceLinePolicyAndAnchorsForFeatureDevelopment() throws Exception {
+    void rejectsEarlierBackwardBumpEvenForAnExactDetachedBuild() throws Exception {
+        initialize("main");
+        annotate("stage/3.0.0/candidate");
+        git("commit", "--allow-empty", "-m", "Backward bump");
+        annotate("stage/2.0.0/bump");
+        git("commit", "--allow-empty", "-m", "Tagged build");
+        annotate("v3.0.0");
+        assertVersionFailure("stage/2.0.0/bump", "backward");
+        git("checkout", "--detach");
+        assertVersionFailure("stage/2.0.0/bump", "backward");
+    }
+
+    @Test
+    void usesForkPolicyForInheritedReleaseEligibility() throws Exception {
         initialize("main");
         git("tag", "v1.2.3");
         git("switch", "-c", "feature/readme");
+        git("commit", "--allow-empty", "-m", "Feature prerelease");
+        git("tag", "v2.0.0-m.0");
         git("commit", "--allow-empty", "-m", "Feature-only marker and anchor");
         annotate("version-policy/1");
-        git("tag", "stage/9.0.0/candidate");
+        annotate("stage/9.0.0/candidate");
         assertVersionFailure("v1.2.3", "annotated");
 
-        git("tag", "-d", "version-policy/1");
         git("tag", "-d", "v1.2.3");
         git("tag", "-a", "v1.2.3", "-m", "Historical final", "main");
-        assertVersion("1.3.0-dev.feature-readme.1+" + head());
+        assertVersion("1.3.0-dev.feature-readme.2+" + head());
 
         git("switch", "main");
         git("merge", "--no-ff", "--no-edit", "feature/readme");
@@ -575,13 +601,40 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
-    void queriesVersionWithoutContactingOrigin() throws Exception {
+    void validatesReservedTagsOnFeatureFirstParents() throws Exception {
         initialize("main");
-        annotate("stage/2.0.0/candidate");
+        git("switch", "-c", "feature/readme");
+        git("commit", "--allow-empty", "-m", "Feature commit");
+        annotate("version-policy/01");
+        assertVersionFailure("version-policy/01", "malformed");
+        git("tag", "-d", "version-policy/01");
+        git("tag", "stage/9.0.0/candidate");
+        assertVersionFailure("stage/9.0.0/candidate", "annotated");
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    void queriesVersionUsingOnlyAllowlistedGitCommandsWithoutContactingOrigin(@TempDir Path tools) throws Exception {
+        initialize("main");
+        annotate("anchor-target");
+        git("tag", "-a", "stage/2.0.0/candidate", "-m", "Nested candidate", "anchor-target");
+        assertTrue(git("cat-file", "-p", "refs/tags/stage/2.0.0/candidate").lines().anyMatch("type tag"::equals));
+        installGitAudit(tools);
         try (ServerSocket origin = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
             origin.setSoTimeout(200);
             git("remote", "add", "origin", "http://127.0.0.1:" + origin.getLocalPort() + "/fixture.git");
-            assertVersion("2.0.0-rc.0");
+            git("checkout", "--detach");
+            assertVersion("2.0.0-rc.0", "-PreferenceBranch=main");
+            assertVersionFailure("refs/heads", "referenceBranch", "-PreferenceBranch=missing");
+            git("switch", "-c", "feature/readme");
+            git("commit", "--allow-empty", "-m", "Feature commit");
+            assertVersion("2.0.0-dev.feature-readme.1+" + head());
+
+            String calls = Files.readString(tools.resolve("calls"));
+            assertTrue(calls.lines().anyMatch(call -> call.startsWith("for-each-ref ") && call.endsWith(" refs/tags/")), calls);
+            assertTrue(calls.contains("show-ref --verify --quiet -- refs/heads/main"), calls);
+            assertTrue(calls.contains("merge-base --all refs/heads/main HEAD"), calls);
+            assertFalse(calls.contains("REJECTED "), calls);
             assertThrows(SocketTimeoutException.class, () -> {
                 try (var connection = origin.accept()) {
                     throw new AssertionError("Unexpected connection to fixture origin");
@@ -590,17 +643,20 @@ class ProjectVersionConventionPluginFunctionalTest {
         }
     }
 
+    private void installGitAudit(Path tools) {
+        auditDirectory = tools;
+        auditedEnvironment = new HashMap<>(System.getenv());
+        auditedEnvironment.put("VERSION_FIXTURE_GIT_CALLS", tools.resolve("calls").toString());
+    }
+
     private String head() throws Exception {
         return git("rev-parse", "HEAD").trim();
     }
 
     private void assertVersionFailure(String diagnostic, String rule, String... properties) throws IOException {
-        var arguments = new ArrayList<>(List.of("printVersion", "--offline", "--quiet"));
-        arguments.addAll(List.of(properties));
         var before = sourceSnapshot();
-        String output = runner(arguments).buildAndFail().getOutput();
-        assertEquals(before.keySet(), sourceSnapshot().keySet(), "Fixture paths changed");
-        assertTrue(before.equals(sourceSnapshot()), "Fixture file contents changed");
+        String output = versionRunner("printVersion", properties).buildAndFail().getOutput();
+        assertSourceSnapshot(before);
         assertTrue(output.contains(diagnostic), output);
         assertTrue(output.contains(rule), output);
         assertFalse(output.lines().anyMatch(line -> line.matches("[0-9]+[.][0-9]+[.][0-9]+.*")), output);
@@ -621,14 +677,10 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     private void assertVersion(String expected, String... properties) throws IOException {
-        var arguments = new ArrayList<>(List.of("printVersion", "--offline", "--quiet"));
-        arguments.addAll(List.of(properties));
         var before = sourceSnapshot();
-        assertEquals(expected + System.lineSeparator(), runner(arguments).build().getOutput());
-        arguments.set(0, "showProjectVersions");
-        BuildResult result = runner(arguments).build();
-        assertEquals(before.keySet(), sourceSnapshot().keySet(), "Fixture paths changed");
-        assertTrue(before.equals(sourceSnapshot()), "Fixture file contents changed");
+        assertEquals(expected + System.lineSeparator(), versionRunner("printVersion", properties).build().getOutput());
+        BuildResult result = versionRunner("showProjectVersions", properties).build();
+        assertSourceSnapshot(before);
         assertEquals(expected, reportedVersion(result, "root"));
         assertEquals(expected, reportedVersion(result, "child"));
     }
@@ -646,9 +698,21 @@ class ProjectVersionConventionPluginFunctionalTest {
         return snapshot;
     }
 
-    private GradleRunner runner(List<String> arguments) {
-        return GradleRunner.create().withProjectDir(projectDirectory.toFile())
+    private void assertSourceSnapshot(Map<Path, String> before) throws IOException {
+        var after = sourceSnapshot();
+        assertEquals(before.keySet(), after.keySet(), "Fixture paths changed");
+        assertTrue(before.equals(after), "Fixture file contents changed");
+    }
+
+    private GradleRunner versionRunner(String task, String... properties) {
+        var arguments = new ArrayList<>(List.of(task, "--offline", "--quiet"));
+        arguments.addAll(List.of(properties));
+        GradleRunner runner = GradleRunner.create().withProjectDir(projectDirectory.toFile())
             .withPluginClasspath().withArguments(arguments);
+        if (auditedEnvironment != null) {
+            runner.withEnvironment(auditedEnvironment).withTestKitDir(auditDirectory.resolve("testkit").toFile());
+        }
+        return runner;
     }
 
     private void writeMultiProjectFixture() throws IOException {

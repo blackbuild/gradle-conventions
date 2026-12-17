@@ -67,7 +67,11 @@ reader of current refs cannot detect a backdated tag or prove what an earlier ch
   main version calculation. Adapters enforce release authority, including for historical checkouts that cannot
   observe the cut on their first-parent history.
 - Feature and bug branches remain development-only with VERSION-4 lineage, normalized branch suffix, inherited
-  core at the uniquely resolved named-line fork, and distance from that fork. Quality requests require a main or compatible maintenance branch context.
+  core at the uniquely resolved named-line fork, and distance from that fork. Validate reserved tags on the
+  checkout's first-parent history. To qualify a historical release tag for the inherited core, the policy marker
+  must be visible on the first-parent prefix ending at the resolved fork. A marker after the fork can validate
+  feature-local release history without qualifying an inherited lightweight release tag.
+  Quality requests require a main or compatible maintenance branch context.
 
 ## Checkout context and Gradle surface
 

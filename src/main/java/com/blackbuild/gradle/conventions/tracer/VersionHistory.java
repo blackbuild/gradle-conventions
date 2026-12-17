@@ -3,13 +3,11 @@ package com.blackbuild.gradle.conventions.tracer;
 import org.gradle.api.GradleException;
 
 import java.math.BigInteger;
-import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -20,7 +18,10 @@ final class VersionHistory {
     private static final String CORE = NUMBER + "\\." + NUMBER + "\\." + NUMBER;
     private static final Pattern RELEASE = Pattern.compile("v" + CORE + "(?:-(m|rc)\\." + NUMBER + ")?");
     private static final Pattern ANCHOR = Pattern.compile("stage/" + CORE + "/(bump|milestone|candidate|cut)");
-    private static final String POLICY = "version-policy/1";
+    static final String POLICY_TAG = "version-policy/1";
+    private static final List<Kind> ANCHOR_ORDER = List.of(Kind.BUMP, Kind.MILESTONE, Kind.CANDIDATE, Kind.CUT);
+    private static final List<Kind> EXACT_PRECEDENCE = List.of(Kind.FINAL, Kind.RELEASE_CANDIDATE, Kind.RELEASE_MILESTONE);
+    private static final State INITIAL = new State(new Core(BigInteger.ZERO, BigInteger.ONE, BigInteger.ZERO), Stage.DEV, -1);
 
     private final Map<Integer, Events> events = new TreeMap<>();
     private final int tip;
@@ -32,7 +33,7 @@ final class VersionHistory {
             positions.put(firstParents.get(i), tip - i);
         }
         int cutover = tags.stream()
-            .filter(tag -> tag.name().equals(POLICY))
+            .filter(tag -> tag.name().equals(POLICY_TAG))
             .mapToInt(tag -> positions.getOrDefault(tag.commit(), -1))
             .findFirst().orElse(-1);
         for (GitTag tag : tags) {
@@ -61,7 +62,7 @@ final class VersionHistory {
         String exact = exactVersion();
         if (branch == null) {
             if (exact != null) {
-                validateExplicitQualityOrder();
+                validateBranchIndependentTransitions();
                 return exact;
             }
             throw new GradleException("Cannot calculate project version from a detached HEAD. "
@@ -84,19 +85,24 @@ final class VersionHistory {
         if (atHead == null) {
             return null;
         }
-        return atHead.releases.values().stream().filter(VersionTag::annotated)
-            .max(Comparator.comparing(VersionTag::kind)).map(tag -> tag.name().substring(1)).orElse(null);
+        return EXACT_PRECEDENCE.stream().map(atHead.releases::get).filter(Objects::nonNull)
+            .filter(VersionTag::annotated).map(tag -> tag.name().substring(1)).findFirst().orElse(null);
     }
 
-    private void validateExplicitQualityOrder() {
-        Set<Core> candidateCores = new HashSet<>();
-        for (Events event : events.values()) {
-            VersionTag milestone = event.anchors.get(Kind.MILESTONE);
-            if (milestone != null && candidateCores.contains(milestone.core())) {
-                throw invalid(milestone.name(), "moves the quality stage backward from candidate");
+    private void validateBranchIndependentTransitions() {
+        State state = INITIAL;
+        for (var entry : events.entrySet()) {
+            int position = entry.getKey();
+            Events event = entry.getValue();
+            for (VersionTag anchor : event.orderedAnchors()) {
+                // A cut may keep its core on maintenance. Take that lower bound without guessing ownership.
+                state = transition(state, anchor, position, false);
             }
-            if (event.anchors.containsKey(Kind.CANDIDATE)) {
-                candidateCores.add(event.core());
+            VersionTag finalTag = event.releases.get(Kind.FINAL);
+            if (finalTag != null) {
+                validateFinalCore(state, finalTag);
+                // Next patch is the lower bound. Implicit quality depends on the branch.
+                state = new State(finalTag.core().next(true), Stage.DEV, position);
             }
         }
     }
@@ -107,7 +113,7 @@ final class VersionHistory {
 
     private State branchState(String line) {
         boolean main = line.equals("main");
-        State state = new State(new Core(BigInteger.ZERO, BigInteger.ONE, BigInteger.ZERO), Stage.DEV, -1);
+        State state = INITIAL;
         boolean ownLine = main;
         for (var entry : events.entrySet()) {
             int position = entry.getKey();
@@ -117,18 +123,16 @@ final class VersionHistory {
                 throw invalid(event.first.name(), "does not match release line '" + line + "'");
             }
 
-            for (VersionTag anchor : event.anchors.values()) {
-                state = transition(state, anchor, position, matchingLine && !main);
+            boolean maintenance = matchingLine && !main;
+            for (VersionTag anchor : event.orderedAnchors()) {
+                state = transition(state, anchor, position, !maintenance);
             }
 
             // Before the maintenance line starts, inherited commits use the main lifecycle.
             ownLine |= matchingLine;
             VersionTag finalTag = event.releases.get(Kind.FINAL);
-            boolean maintenance = matchingLine && !main;
             if (finalTag != null && (maintenance || !event.anchors.containsKey(Kind.CUT))) {
-                if (finalTag.core().compareTo(state.core()) < 0) {
-                    throw invalid(finalTag.name(), "moves the active core backward from " + state.core());
-                }
+                validateFinalCore(state, finalTag);
                 state = new State(finalTag.core().next(maintenance),
                     maintenance ? Stage.CANDIDATE : Stage.DEV, position);
             }
@@ -139,7 +143,13 @@ final class VersionHistory {
         return state;
     }
 
-    private State transition(State state, VersionTag tag, int position, boolean maintenance) {
+    private void validateFinalCore(State state, VersionTag finalTag) {
+        if (finalTag.core().compareTo(state.core()) < 0) {
+            throw invalid(finalTag.name(), "moves the active core backward from " + state.core());
+        }
+    }
+
+    private State transition(State state, VersionTag tag, int position, boolean advanceCoreAtCut) {
         int comparison = tag.core().compareTo(state.core());
         if (comparison < 0 || (tag.kind() == Kind.BUMP && comparison == 0)) {
             throw invalid(tag.name(), "must not move the active core backward or bump to the same core (" + state.core() + ")");
@@ -154,7 +164,7 @@ final class VersionHistory {
             }
             case CANDIDATE -> new State(tag.core(), Stage.CANDIDATE, position);
             case CUT -> {
-                if (!maintenance) {
+                if (advanceCoreAtCut) {
                     yield new State(tag.core().next(false), Stage.DEV, position);
                 }
                 if (comparison == 0 && state.stage() == Stage.CANDIDATE) {
@@ -168,7 +178,7 @@ final class VersionHistory {
 
     private static VersionTag parse(GitTag tag, boolean historical) {
         String name = tag.name();
-        if (name.equals(POLICY)) {
+        if (name.equals(POLICY_TAG)) {
             requireAnnotation(tag);
             return null;
         }
@@ -255,13 +265,17 @@ final class VersionHistory {
             return first.core();
         }
 
+        List<VersionTag> orderedAnchors() {
+            return ANCHOR_ORDER.stream().map(anchors::get).filter(Objects::nonNull).toList();
+        }
+
         void add(VersionTag tag) {
             if (first == null) {
                 first = tag;
             } else if (!core().equals(tag.core())) {
                 throw invalid(tag.name(), "conflicts with tag '" + first.name() + "' for a different core on the same commit");
             }
-            if (tag.kind().compareTo(Kind.CUT) <= 0) {
+            if (ANCHOR_ORDER.contains(tag.kind())) {
                 anchors.put(tag.kind(), tag);
             } else {
                 VersionTag previous = releases.putIfAbsent(tag.kind(), tag);
