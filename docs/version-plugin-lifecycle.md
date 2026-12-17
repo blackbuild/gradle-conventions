@@ -111,7 +111,8 @@ the row says otherwise.
 | `main` at the `stage/2.0.0/candidate` anchor | `candidate` | Prints `2.0.0-rc.0`. A `milestone` request fails because the current stage is candidate. |
 | Same candidate anchor, with only `v2.0.0-m.0` at HEAD | `candidate` | Prints `2.0.0-rc.0` while `printVersion` still reports `2.0.0-m.0`. |
 | Same candidate anchor, with annotated `v2.0.0-rc.0` at HEAD | Default (`final`) | Prints `2.0.0`. A `candidate` request fails because its identity is used. |
-| Same candidate anchor, with RC required and the expected tag missing, lightweight, or on another commit | Default (`final`) | Fails and names the required annotated `v2.0.0-rc.0` at HEAD. |
+| Detached at the same RC-tagged commit, with or without a valid `referenceBranch=main` | Default (`final`) | With the branch context, prints `2.0.0`. Without it, fails. In both cases `printVersion` reports `2.0.0-rc.0`. |
+| Same candidate anchor, with RC required and the expected tag missing, lightweight, or on another commit | Default (`final`) | Fails and names `v2.0.0-rc.0`. A lightweight tag can fail at configuration under the annotation policy before preflight runs. |
 | Same candidate anchor, with both annotated `v2.0.0-rc.0` and an existing local `v2.0.0` | Default (`final`) | Fails because the final identity is used. |
 | `main` at `2.0.0-dev.1`, with the main RC requirement disabled | Default (`final`) | Prints `2.0.0`. |
 | `release/2.0.x` at `2.0.1-rc.2`, with the default maintenance policy and no RC tag | Default (`final`) | Prints `2.0.1`. |
@@ -151,7 +152,8 @@ cutover or annotated fixture tags.
 ### Historical cutover fixtures
 
 Use real Git tags. A valid marker is the annotated `version-policy/1` tag targeting a commit on the
-evaluated first-parent history. Only one Git ref has that name. The repository protects it against moves.
+evaluated first-parent history. The exact marker ref must peel to a commit before checking reachability.
+Only one Git ref has that name. The repository protects it against moves.
 
 | History | Expected result |
 | --- | --- |
