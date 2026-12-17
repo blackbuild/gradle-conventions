@@ -210,3 +210,38 @@ Only one Git ref has that name. The repository protects it against moves.
 
 Use ADR 0003's read-only and no-network assertions on new paths. Ref visibility, remote uniqueness, and
 qualification belong to adapter evidence during authorized adoption.
+
+## VERSION-9 compatibility evidence
+
+Run the Gradle **9.7.1** wrapper with both Java 17 and Java 21 installed. The `test` lane launches
+TestKit on Java 21 and `testOnJava17` launches it on Java 17. The plugin targets Java 17 bytecode.
+The same committed fixture checks the nested Gradle version, its JVM major version, and
+`2.0.0-rc.0` for the root, child, and `printVersion` in both lanes.
+
+```sh
+./gradlew --offline test testOnJava17 check validatePlugins
+git diff --check
+```
+
+The offline command assumes the wrapper distribution and test dependencies are already cached.
+The POSIX TestKit audit rejects every Git invocation outside the approved argument forms for
+`rev-parse`, `rev-list`, `for-each-ref`, `symbolic-ref`, `show-ref`, `merge-base`, and
+`status` with optional locks and the filesystem monitor disabled. The convention disables Git lazy fetching
+and allows zero Git transport protocols. Fixtures verify a silent loopback origin, unchanged Git
+and source files, and no fixture credential exposure in output, the Git audit, or fixture files.
+The fixture compares evaluated models with and without the convention. It verifies that the
+plugin adds only `versionPolicy`, `printVersion`, and `canRelease` to the root, with no change
+to the child model and no repositories, dependency
+configurations, or additional plugins for publication, signing, registries, tagging, or
+workflow orchestration. Source review confirms the convention installs no dependency-resolution rules.
+The trusted Git configuration assumption above still applies.
+
+On an unchanged checkout, `printVersion` reuses the configuration cache. Changes to HEAD, the
+checked-out branch, relevant tag refs, and Git status invalidate the cached configuration when
+they change a recorded Git result. The ordinary version reflects configuration-time Git state.
+`canRelease` still checks for a dirty worktree at task execution, including when a preceding task
+changes it after cache reuse. The fixture's adapter-owned final selection reuses configuration on
+the same inputs and rejects stale RC evidence or a dirty worktree. Consumer tasks can capture the
+configured version as a value. The legacy fixture task that dereferences `Project` from its task
+action runs outside configuration cache, as does any consumer task that uses that unsupported
+Gradle pattern.
