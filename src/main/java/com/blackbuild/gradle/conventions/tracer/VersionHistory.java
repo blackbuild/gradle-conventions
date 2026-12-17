@@ -48,11 +48,11 @@ final class VersionHistory {
                 events.computeIfAbsent(position, ignored -> new Events()).add(version);
             }
         }
-        validatePrereleaseDistances();
+        validatePrereleaseHistory();
         exactRelease = selectExactRelease();
     }
 
-    private void validatePrereleaseDistances() {
+    private void validatePrereleaseHistory() {
         Map<Core, Integer> milestoneAnchors = new HashMap<>();
         Map<Core, Integer> candidateAnchors = new HashMap<>();
         for (var entry : events.entrySet()) {
@@ -62,8 +62,9 @@ final class VersionHistory {
             if (event.tags.containsKey(Kind.MILESTONE)) {
                 milestoneAnchors.put(core, position);
             }
-            if (event.tags.containsKey(Kind.CANDIDATE)) {
-                candidateAnchors.put(core, position);
+            VersionTag candidate = event.tags.get(Kind.CANDIDATE);
+            if (candidate != null && candidateAnchors.putIfAbsent(core, position) != null) {
+                throw invalid(candidate.name(), "cannot reset the candidate distance because the candidate cycle is already anchored");
             }
             if (event.tags.containsKey(Kind.CUT)) {
                 candidateAnchors.putIfAbsent(core, position);
@@ -72,7 +73,7 @@ final class VersionHistory {
             checkPrereleaseDistance(event.tags.get(Kind.RELEASE_CANDIDATE), candidateAnchors.get(core), position, "rc");
             if (event.tags.containsKey(Kind.FINAL)) {
                 // A final implicitly anchors the next patch's maintenance candidate cycle.
-                candidateAnchors.put(core.next(true), position);
+                candidateAnchors.putIfAbsent(core.next(true), position);
             }
         }
     }

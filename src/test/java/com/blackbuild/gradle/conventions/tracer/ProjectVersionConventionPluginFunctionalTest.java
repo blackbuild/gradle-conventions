@@ -601,6 +601,42 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
+    void rejectsCandidateAnchorThatWouldResetTheCutDistance() throws Exception {
+        initialize("main");
+        annotate("stage/1.4.0/cut");
+        git("switch", "-c", "release/1.4.x");
+        git("commit", "--allow-empty", "-m", "First maintenance candidate");
+        annotate("v1.4.0-rc.1");
+        assertVersion("1.4.0-rc.1");
+        git("commit", "--allow-empty", "-m", "Second maintenance candidate");
+        annotate("stage/1.4.0/candidate");
+        assertVersionFailure("stage/1.4.0/candidate", "candidate cycle is already anchored");
+
+        annotate("v1.4.0-rc.0");
+        git("checkout", "--detach");
+        assertVersionFailure("stage/1.4.0/candidate", "candidate cycle is already anchored");
+        git("tag", "-d", "v1.4.0-rc.0", "stage/1.4.0/candidate");
+        git("switch", "release/1.4.x");
+        assertVersion("1.4.0-rc.2");
+    }
+
+    @Test
+    void rejectsCandidateAnchorThatWouldResetThePostFinalDistance() throws Exception {
+        initialize("main");
+        annotate("v1.4.0");
+        git("switch", "-c", "release/1.4.x");
+        git("commit", "--allow-empty", "-m", "First maintenance candidate after the final");
+        annotate("v1.4.1-rc.1");
+        assertVersion("1.4.1-rc.1");
+        git("commit", "--allow-empty", "-m", "Second maintenance candidate after the final");
+        annotate("stage/1.4.1/candidate");
+        assertVersionFailure("stage/1.4.1/candidate", "candidate cycle is already anchored");
+
+        git("tag", "-d", "stage/1.4.1/candidate");
+        assertVersion("1.4.1-rc.2");
+    }
+
+    @Test
     void acceptsLightweightFinalStrictlyBeforeCutover() throws Exception {
         initialize("main");
         git("tag", "v1.2.3");

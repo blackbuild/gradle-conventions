@@ -56,6 +56,9 @@ reader of current refs cannot detect a backdated tag or prove what an earlier ch
   `2.0.0-rc.0` at HEAD and `2.0.0-rc.1` on its first descendant.
   An explicit `bump` selects development at `2.0.0-dev.0+SHA` and restarts its distance. A maintenance bump is in scope only if it can reuse this rule with the declared
   major/minor check. Projects own policies on required stages. Alpha and beta remain future extensions.
+  Once a core enters candidate, a later candidate anchor for that core is invalid. This includes candidate
+  cycles started implicitly by a cut or matching final. An explicit candidate anchor can establish the
+  cycle before the cut or on the cut commit itself.
 - Multiple quality anchors for the same core can share a commit. Branch calculation selects the latest
   stage in stage order. A milestone-to-candidate promotion at HEAD changes the branch-derived version
   from `m.0` to `rc.0`. An eligible release tag at HEAD takes precedence for the build identity. A matching
