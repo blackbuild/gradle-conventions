@@ -106,9 +106,13 @@ commit and line using Git. The calculator needs no provenance object, publicatio
    identities require annotation.
 2. Approve main transition skips, main final eligibility without a published RC, and the proposed activation rule
    for anchors and final boundaries. Confirm the adapter's no-backdating and ref-visibility guardrail.
-3. Approve the legacy boundary on each consuming history. Keep delivered VERSION-1 through VERSION-4 fixtures;
-   in particular, decide whether to retain legacy final-at-HEAD behavior before a fixed cutover. Approve the next
-   core policy, including whether the first cohort needs a major-core change beyond the existing next-minor default.
+3. Decide whether a completed final can supply an implicit anchor for the **next** cycle, as recommended, or
+   whether every new cycle needs a dedicated anchor independent of release tags. If a separate anchor is required,
+   approve its grammar and how maintenance cycles start before VERSION-5.
+4. Approve a single historical-input rule that keeps the delivered VERSION-1 through VERSION-4 expectations.
+   Those fixtures use lightweight historical finals. Confirm whether any supported history requires keeping
+   final-at-HEAD behavior. Approve the next core policy, including any major-core change needed by the first
+   cohort beyond the existing next-minor default.
 
 Exact-build sequencing and exact override support can wait for VERSION-7. The first consumer cohort requires
 approval of the ordinary and query contract through VERSION-6.
