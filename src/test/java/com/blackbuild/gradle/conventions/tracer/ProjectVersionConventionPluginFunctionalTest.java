@@ -542,6 +542,39 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
+    void rejectsEarlierQualityReversalEvenForAnExactDetachedBuild() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/candidate");
+        git("commit", "--allow-empty", "-m", "Backward quality transition");
+        annotate("stage/2.0.0/milestone");
+        git("commit", "--allow-empty", "-m", "Tagged build");
+        annotate("v2.0.0");
+        assertVersionFailure("stage/2.0.0/milestone", "backward");
+        git("checkout", "--detach");
+        assertVersionFailure("stage/2.0.0/milestone", "backward");
+    }
+
+    @Test
+    void usesOnlySourceLinePolicyAndAnchorsForFeatureDevelopment() throws Exception {
+        initialize("main");
+        git("tag", "v1.2.3");
+        git("switch", "-c", "feature/readme");
+        git("commit", "--allow-empty", "-m", "Feature-only marker and anchor");
+        annotate("version-policy/1");
+        git("tag", "stage/9.0.0/candidate");
+        assertVersionFailure("v1.2.3", "annotated");
+
+        git("tag", "-d", "version-policy/1");
+        git("tag", "-d", "v1.2.3");
+        git("tag", "-a", "v1.2.3", "-m", "Historical final", "main");
+        assertVersion("1.3.0-dev.feature-readme.1+" + head());
+
+        git("switch", "main");
+        git("merge", "--no-ff", "--no-edit", "feature/readme");
+        assertVersion("1.3.0-dev.1+" + head());
+    }
+
+    @Test
     void queriesVersionWithoutContactingOrigin() throws Exception {
         initialize("main");
         annotate("stage/2.0.0/candidate");

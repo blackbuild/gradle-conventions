@@ -6,8 +6,11 @@ import java.math.BigInteger;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -19,7 +22,7 @@ final class VersionHistory {
     private static final Pattern ANCHOR = Pattern.compile("stage/" + CORE + "/(bump|milestone|candidate|cut)");
     private static final String POLICY = "version-policy/1";
 
-    private final Map<Integer, Events> events = new HashMap<>();
+    private final Map<Integer, Events> events = new TreeMap<>();
     private final int tip;
 
     VersionHistory(List<String> firstParents, List<GitTag> tags) {
@@ -49,10 +52,16 @@ final class VersionHistory {
             || (name.length() >= 2 && name.charAt(0) == 'v' && name.charAt(1) >= '0' && name.charAt(1) <= '9');
     }
 
+    static boolean hasAnnotatedRelease(List<GitTag> tags, String head) {
+        return tags.stream().anyMatch(tag -> tag.annotated() && tag.commit().equals(head)
+            && RELEASE.matcher(tag.name()).matches());
+    }
+
     String buildVersion(String branch, String head) {
         String exact = exactVersion();
         if (branch == null) {
             if (exact != null) {
+                validateExplicitQualityOrder();
                 return exact;
             }
             throw new GradleException("Cannot calculate project version from a detached HEAD. "
@@ -70,13 +79,26 @@ final class VersionHistory {
         };
     }
 
-    String exactVersion() {
+    private String exactVersion() {
         Events atHead = events.get(tip);
         if (atHead == null) {
             return null;
         }
         return atHead.releases.values().stream().filter(VersionTag::annotated)
             .max(Comparator.comparing(VersionTag::kind)).map(tag -> tag.name().substring(1)).orElse(null);
+    }
+
+    private void validateExplicitQualityOrder() {
+        Set<Core> candidateCores = new HashSet<>();
+        for (Events event : events.values()) {
+            VersionTag milestone = event.anchors.get(Kind.MILESTONE);
+            if (milestone != null && candidateCores.contains(milestone.core())) {
+                throw invalid(milestone.name(), "moves the quality stage backward from candidate");
+            }
+            if (event.anchors.containsKey(Kind.CANDIDATE)) {
+                candidateCores.add(event.core());
+            }
+        }
     }
 
     String inheritedCore(String line) {
@@ -87,16 +109,11 @@ final class VersionHistory {
         boolean main = line.equals("main");
         State state = new State(new Core(BigInteger.ZERO, BigInteger.ONE, BigInteger.ZERO), Stage.DEV, -1);
         boolean ownLine = main;
-        for (int position = 0; position <= tip; position++) {
-            Events event = events.get(position);
-            if (event == null) {
-                continue;
-            }
+        for (var entry : events.entrySet()) {
+            int position = entry.getKey();
+            Events event = entry.getValue();
             boolean matchingLine = main || line.equals(event.core().line());
-            if (ownLine && !matchingLine) {
-                throw invalid(event.first.name(), "does not match release line '" + line + "'");
-            }
-            if (!matchingLine && position == tip) {
+            if (!matchingLine && (ownLine || position == tip)) {
                 throw invalid(event.first.name(), "does not match release line '" + line + "'");
             }
 

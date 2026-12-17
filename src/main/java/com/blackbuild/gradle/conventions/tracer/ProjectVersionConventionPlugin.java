@@ -44,14 +44,15 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
 
         List<String> path = gitLines(project, "rev-list", "--first-parent", "HEAD");
         List<VersionHistory.GitTag> tags = observeTags(project);
-        VersionHistory history = new VersionHistory(path, tags);
-        String exact = history.exactVersion();
-        String branch = checkoutBranch(project, head, exact != null);
+        boolean tagged = VersionHistory.hasAnnotatedRelease(tags, head);
+        String branch = checkoutBranch(project, head, tagged);
         String version;
         if (branch == null || isLine(branch)) {
-            version = history.buildVersion(branch, head);
+            version = new VersionHistory(path, tags).buildVersion(branch, head);
+        } else if (tagged) {
+            version = new VersionHistory(path, tags).buildVersion(null, head);
         } else {
-            version = exact == null ? featureVersion(project, branch, head, path, tags) : exact;
+            version = featureVersion(project, branch, head, path, tags);
         }
 
         project.allprojects(candidate -> candidate.setVersion(version));
@@ -111,7 +112,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             for (String mergeBase : mergeBases(project, line)) {
                 int distance = firstParentPath.indexOf(mergeBase);
                 if (distance >= 0) {
-                    candidates.add(new ForkPoint(line, mergeBase, distance));
+                    candidates.add(new ForkPoint(line, distance));
                 }
             }
         }
@@ -210,6 +211,6 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         return output.getStandardOutput().getAsText().get().trim();
     }
 
-    private record ForkPoint(String line, String commit, int distance) {
+    private record ForkPoint(String line, int distance) {
     }
 }
