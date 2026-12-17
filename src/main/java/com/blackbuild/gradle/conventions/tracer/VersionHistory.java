@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.NavigableMap;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -330,7 +331,14 @@ final class VersionHistory {
 
     record GitTag(String name, String commit, boolean annotated) {}
 
-    record ReleaseProposal(String version, String missingRcEvidence) {}
+    record ReleaseProposal(String version, String missingRcEvidence) {
+        String checkedVersion(BooleanSupplier requireRc) {
+            if (missingRcEvidence != null && requireRc.getAsBoolean()) {
+                throw new GradleException(missingRcEvidence);
+            }
+            return version;
+        }
+    }
 
     private enum FinalAtHead { KEEP_CORE, ADVANCE_CORE }
 

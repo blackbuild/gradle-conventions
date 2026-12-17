@@ -19,6 +19,13 @@ tag_commit() {
   esac
 }
 
+full_object_id() {
+  case "$1" in
+    *[!0-9a-f]*) return 1 ;;
+  esac
+  [ "${#1}" -eq 40 ] || [ "${#1}" -eq 64 ]
+}
+
 allow_git() {
   case "$1" in
     rev-parse)
@@ -29,7 +36,7 @@ allow_git() {
       esac ;;
     rev-list)
       [ "$2" = --first-parent ] &&
-        { { [ "$#" -eq 3 ] && [ "$3" = HEAD ]; } ||
+        { { [ "$#" -eq 3 ] && full_object_id "$3"; } ||
           { [ "$#" -eq 4 ] && [ "$4" = -- ] && branch_ref "$3"; }; } ;;
     symbolic-ref)
       [ "$#" -eq 3 ] && [ "$2" = --quiet ] && [ "$3" = HEAD ] ;;

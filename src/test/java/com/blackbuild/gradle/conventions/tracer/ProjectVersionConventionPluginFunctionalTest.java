@@ -40,6 +40,128 @@ class ProjectVersionConventionPluginFunctionalTest {
     private Map<String, String> auditedEnvironment;
 
     @Test
+    void selectsFinalDuringConfigurationAfterLocalPreflight() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/candidate");
+        annotate("v2.0.0-rc.0");
+        writeFinalBuildAdapter();
+
+        assertProposal("2.0.0");
+        var before = sourceSnapshot();
+        var inputs = finalInputs(head(), "main", "2.0.0");
+        assertVersion("2.0.0", inputs);
+        var cachedBuild = versionRunner("buildFinal", finalInputs(head(), "main", "2.0.0", "--configuration-cache"));
+        var arguments = new ArrayList<>(cachedBuild.getArguments());
+        arguments.remove("--quiet");
+        cachedBuild.withArguments(arguments);
+        String first = cachedBuild.build().getOutput();
+        assertTrue(first.lines().anyMatch("2.0.0/2.0.0"::equals), first);
+        String reused = cachedBuild.build().getOutput();
+        assertTrue(reused.contains("Reusing configuration cache."), reused);
+        assertTrue(reused.lines().anyMatch("2.0.0/2.0.0"::equals), reused);
+        assertSourceSnapshot(before);
+        assertVersion("2.0.0-rc.0");
+
+        git("tag", "-d", "v2.0.0-rc.0");
+        var afterTagRemoval = sourceSnapshot();
+        String output = cachedBuild.buildAndFail().getOutput();
+        assertTrue(output.contains("requires annotated tag 'v2.0.0-rc.0'"), output);
+        assertFalse(output.lines().anyMatch("2.0.0/2.0.0"::equals), output);
+        assertSourceSnapshot(afterTagRemoval);
+    }
+
+    @Test
+    void rejectsInputsThatDisagreeWithTheCurrentFinalPreflight() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/candidate");
+        annotate("v2.0.0-rc.0");
+        writeFinalBuildAdapter();
+        String commit = head();
+
+        assertFinalBuildFailure("full HEAD SHA", finalInputs(commit.substring(0, 12), "main", "2.0.0"));
+        assertFinalBuildFailure("does not match checked-out branch", finalInputs(commit, "release/2.0.x", "2.0.0"));
+        assertFinalBuildFailure("current canRelease final proposal '2.0.0'", finalInputs(commit, "main", "2.0.0-rc.0"));
+        assertFinalBuildFailure("current canRelease final proposal '2.0.0'", "-PfinalCommit=" + commit, "-PfinalLine=main");
+        assertFinalBuildFailure("requires canRelease final", finalInputs(commit, "main", "2.0.0", "-Pversion.stage=candidate"));
+
+        assertFinalBuildFailure("The final version is already selected",
+            finalInputs(commit, "main", "2.0.0", "-PselectTwice"));
+
+        git("commit", "--allow-empty", "-m", "New candidate commit");
+        assertFinalBuildFailure("full HEAD SHA", finalInputs(commit, "main", "2.0.0"));
+    }
+
+    @Test
+    void distinguishesMaintenanceFinalSelectionFromDetachedRebuilds() throws Exception {
+        initialize("main");
+        annotate("v2.0.0");
+        git("switch", "-c", "release/2.0.x");
+        git("commit", "--allow-empty", "-m", "First patch");
+        Files.writeString(projectDirectory.resolve("build.gradle"), """
+
+            versionPolicy {
+                if (providers.gradleProperty('requireFixtureMaintenanceRc').present) {
+                    requireMaintenanceRc = true
+                }
+            }
+            """, StandardOpenOption.APPEND);
+        writeFinalBuildAdapter();
+        var inputs = finalInputs(head(), "release/2.0.x", "2.0.1");
+
+        assertVersion("2.0.1", inputs);
+        var before = sourceSnapshot();
+        assertEquals("2.0.1/2.0.1" + System.lineSeparator(), versionRunner("buildFinal", inputs).build().getOutput());
+        assertSourceSnapshot(before);
+        assertVersion("2.0.1-rc.1");
+        var requireRc = finalInputs(head(), "release/2.0.x", "2.0.1", "-PrequireFixtureMaintenanceRc");
+        assertFinalBuildFailure("requires annotated tag 'v2.0.1-rc.1'", requireRc);
+        annotate("v2.0.1-rc.1");
+        assertVersion("2.0.1", requireRc);
+
+        git("checkout", "--detach");
+        assertFinalBuildFailure("Check out the named release line",
+            finalInputs(head(), "release/2.0.x", "2.0.1", "-PreferenceBranch=release/2.0.x"));
+        git("switch", "release/2.0.x");
+        annotate("v2.0.1");
+        assertFinalBuildFailure("Local tag 'v2.0.1' already exists", inputs);
+        git("checkout", "--detach");
+        assertVersion("2.0.1");
+    }
+
+    private String[] finalInputs(String commit, String line, String version, String... options) {
+        var properties = new ArrayList<>(List.of("-PfinalCommit=" + commit, "-PfinalLine=" + line,
+            "-PfinalVersion=" + version));
+        properties.addAll(List.of(options));
+        return properties.toArray(String[]::new);
+    }
+
+    private void assertFinalBuildFailure(String diagnostic, String... properties) throws IOException {
+        String output = taskFailureOutput("printVersion", properties);
+        assertTrue(output.contains(diagnostic), output);
+    }
+
+    private void writeFinalBuildAdapter() throws IOException {
+        Files.writeString(projectDirectory.resolve("build.gradle"), """
+
+            if (providers.gradleProperty('finalCommit').present || providers.gradleProperty('finalLine').present
+                || providers.gradleProperty('finalVersion').present) {
+                def selectFinal = {
+                    versionPolicy.buildFinal(providers.gradleProperty('finalCommit').orNull,
+                        providers.gradleProperty('finalLine').orNull, providers.gradleProperty('finalVersion').orNull)
+                }
+                selectFinal()
+                if (providers.gradleProperty('selectTwice').present) {
+                    selectFinal()
+                }
+                def configuredVersions = "${version}/${project(':child').version}"
+                tasks.register('buildFinal') {
+                    doLast { println configuredVersions }
+                }
+            }
+            """, StandardOpenOption.APPEND);
+    }
+
+    @Test
     void proposesFinalFromTheMainCandidateAtHead() throws Exception {
         initialize("main");
         annotate("stage/2.0.0/candidate");
