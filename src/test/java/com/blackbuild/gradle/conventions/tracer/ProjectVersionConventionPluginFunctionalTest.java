@@ -126,6 +126,33 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
+    void rejectsReleasePreflightWhenAnEarlierTaskDirtiesTheCheckout() throws Exception {
+        initialize("main", """
+            def notes = layout.projectDirectory.file('notes.txt').asFile
+            def prepare = tasks.register('prepareFixture') {
+                doLast { notes.text = 'made dirty by the fixture' }
+            }
+            tasks.named('canRelease') { dependsOn prepare }
+            """);
+        annotate("stage/2.0.0/candidate");
+        annotate("v2.0.0-rc.0");
+
+        var before = sourceSnapshot();
+        var runner = versionRunner("canRelease", "--configuration-cache");
+        var arguments = new ArrayList<>(runner.getArguments());
+        arguments.remove("--quiet");
+        runner.withArguments(arguments);
+        for (String cacheMessage : List.of("Configuration cache entry stored.", "Reusing configuration cache.")) {
+            String output = runner.buildAndFail().getOutput();
+            assertTrue(output.contains(cacheMessage), output);
+            assertTrue(output.contains("dirty Git worktree"), output);
+            assertFalse(output.lines().anyMatch("2.0.0"::equals), output);
+            Files.delete(projectDirectory.resolve("notes.txt"));
+            assertSourceSnapshot(before);
+        }
+    }
+
+    @Test
     void selectsFinalDuringConfigurationAfterLocalPreflight() throws Exception {
         initialize("main", FINAL_BUILD_ADAPTER);
         annotate("stage/2.0.0/candidate");

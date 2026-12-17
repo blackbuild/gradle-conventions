@@ -109,8 +109,9 @@ checkouts, including when a final tag closes the cycle. Apply the same version t
 validation still applies.
 
 Both `canRelease` and `buildFinal` reject a dirty worktree through the same local preflight, without printing
-a proposed version or selecting an exact final. This check keeps the identity consistent with its source.
-Adapters own clean-source authorization and publication guards.
+a proposed version or selecting an exact final. `canRelease` checks the worktree when the task runs, and
+`buildFinal` checks it when selecting the final version during configuration. This check keeps the identity
+consistent with its source. Adapters own clean-source authorization and publication guards.
 
 | Surface | Contract |
 | --- | --- |

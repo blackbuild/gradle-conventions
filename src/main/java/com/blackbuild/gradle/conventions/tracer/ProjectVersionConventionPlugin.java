@@ -6,6 +6,7 @@ import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
 import org.gradle.api.provider.Property;
+import org.gradle.api.provider.Provider;
 import org.gradle.process.ExecOutput;
 
 import java.util.ArrayList;
@@ -59,8 +60,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             cleanVersion = featureVersion(project, branch, head, path, tags, history);
         }
 
-        boolean dirty = isDirty(project);
-        String version = dirty ? dirtyVersion(cleanVersion, head) : cleanVersion;
+        String version = worktreeDirty(project).get() ? dirtyVersion(cleanVersion, head) : cleanVersion;
         project.allprojects(candidate -> candidate.setVersion(version));
         Property<String> selectedVersion = project.getObjects().property(String.class).value(version);
         project.getTasks().register("printVersion", task -> task.doLast(ignored -> System.out.println(selectedVersion.get())));
@@ -74,7 +74,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         };
         project.getTasks().register("canRelease", task -> {
             task.setDescription("Prints the proposed version after checking local Git release prerequisites.");
-            task.doLast(releaseCheck(project, history, branch, head, policy, dirty));
+            task.doLast(releaseCheck(project, history, branch, head, policy));
         });
     }
 
@@ -88,17 +88,19 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         return core + "-dev.uncommitted+" + head;
     }
 
-    private boolean isDirty(Project project) {
+    private Provider<Boolean> worktreeDirty(Project project) {
         ExecOutput status = tryGit(project, "--no-optional-locks", "-c", "core.fsmonitor=false", "status",
             "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=none");
-        if (status.getResult().get().getExitValue() != 0) {
-            throw new GradleException("Git status failed while checking the worktree for changes.");
-        }
-        return !status.getStandardOutput().getAsText().get().isEmpty();
+        return status.getResult().zip(status.getStandardOutput().getAsText(), (result, output) -> {
+            if (result.getExitValue() != 0) {
+                throw new GradleException("Git status failed while checking the worktree for changes.");
+            }
+            return !output.isEmpty();
+        });
     }
 
     private Action<Task> releaseCheck(Project project, VersionHistory history, String branch, String head,
-                                      VersionPolicy policy, boolean dirty) {
+                                      VersionPolicy policy) {
         try {
             String line = branch == null ? checkoutBranch(project, head, false) : branch;
             if (line == null) {
@@ -111,8 +113,9 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             }
             String request = project.getProviders().gradleProperty("version.stage").getOrElse("final");
             var requireRc = rcPolicy(policy, line);
-            var proposal = history.releaseProposal(line, request, dirty);
-            return ignored -> System.out.println(proposal.checkedVersion(requireRc::get));
+            var proposal = history.releaseProposal(line, request);
+            var dirty = worktreeDirty(project);
+            return ignored -> System.out.println(proposal.checkedVersion(requireRc::get, dirty::get));
         } catch (GradleException failure) {
             String diagnostic = failure.getMessage();
             return ignored -> { throw new GradleException(diagnostic); };
@@ -145,7 +148,8 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             }
             var history = new VersionHistory(gitLines(project, "rev-list", "--first-parent", head), observeTags(project));
             var requireRc = rcPolicy(policy, line);
-            String exact = history.releaseProposal(line, "final", isDirty(project)).checkedVersion(requireRc::get);
+            String exact = history.releaseProposal(line, "final")
+                .checkedVersion(requireRc::get, worktreeDirty(project)::get);
             if (!exact.equals(expectedVersion)) {
                 throw new GradleException("Expected version must match current canRelease final proposal '" + exact
                     + "'. Refresh the expected final version before building.");
