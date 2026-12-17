@@ -57,6 +57,10 @@ allow_git() {
   esac
 }
 
+if [ "${GIT_ALLOW_PROTOCOL-unset}" != "" ]; then
+  printf 'REJECTED Git transport is enabled\n' >> "$VERSION_FIXTURE_GIT_CALLS"
+  exit 64
+fi
 if [ "$GIT_NO_LAZY_FETCH" != 1 ] || ! allow_git "$@"; then
   printf 'REJECTED %s\n' "$*" >> "$VERSION_FIXTURE_GIT_CALLS"
   exit 64

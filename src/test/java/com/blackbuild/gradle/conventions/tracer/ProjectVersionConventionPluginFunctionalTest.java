@@ -27,6 +27,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ProjectVersionConventionPluginFunctionalTest {
 
+    private static final String CREDENTIAL_NAME = "GITHUB_TOKEN";
+    private static final String CREDENTIAL_VALUE = "version-fixture-credential-sentinel";
+
     private static final String FINAL_BUILD_ADAPTER = """
 
             if (providers.gradleProperty('finalCommit').present || providers.gradleProperty('finalLine').present
@@ -57,6 +60,95 @@ class ProjectVersionConventionPluginFunctionalTest {
 
     private ServerSocket origin;
     private Map<String, String> auditedEnvironment;
+
+    @Test
+    void reusesOrdinaryVersionConfigurationUntilGitInputsChange() throws Exception {
+        initialize("main");
+        var runner = cachedVersionRunner("printVersion");
+        String initial = "0.1.0-dev.1+" + head();
+        assertCachedOutput(runner, "Configuration cache entry stored.", initial);
+        assertCachedOutput(runner, "Reusing configuration cache.", initial);
+
+        git("commit", "--allow-empty", "-m", "New HEAD");
+        String sha = head();
+        assertCachedOutput(runner, "Configuration cache entry stored.", "0.1.0-dev.2+" + sha);
+        git("switch", "-c", "feature/cache");
+        assertCachedOutput(runner, "Configuration cache entry stored.", "0.1.0-dev.feature-cache.0+" + sha);
+        git("switch", "main");
+        assertCachedOutput(runner, "Configuration cache entry stored.", "0.1.0-dev.2+" + sha);
+
+        annotate("stage/2.0.0/candidate");
+        assertCachedOutput(runner, "Configuration cache entry stored.", "2.0.0-rc.0");
+        Path untracked = projectDirectory.resolve("notes.txt");
+        Files.writeString(untracked, "untracked change");
+        assertCachedOutput(runner, "Configuration cache entry stored.", "2.0.0-dev.uncommitted+" + sha);
+        Files.delete(untracked);
+        assertCachedOutput(runner, "Configuration cache entry stored.", "2.0.0-rc.0");
+        assertCachedOutput(runner, "Reusing configuration cache.", "2.0.0-rc.0");
+    }
+
+    @Test
+    void contributesOnlyLocalVersionCapabilitiesOnTheSupportedRuntime() throws Exception {
+        writeMultiProjectFixture();
+        Files.writeString(projectDirectory.resolve("build.gradle"), """
+            plugins {
+                id 'com.blackbuild.gradle-conventions.test.project-version' apply false
+            }
+
+            def model = { p ->
+                [
+                    tasks: p.tasks.names.toList().sort(),
+                    extensions: p.extensions.extensionsSchema.elements*.name.sort(),
+                    plugins: p.plugins.collect { it.class.name }.sort(),
+                    repositories: p.repositories*.name.sort(),
+                    buildscriptRepositories: p.buildscript.repositories*.name.sort()
+                ]
+            }
+            tasks.register('modelOnly')
+            def child = project(':child')
+            def baseline = providers.gradleProperty('fixtureBaseline').present
+            def baselineFile = file('.gradle/version-fixture-model.json')
+            if (!baseline) {
+                apply plugin: 'com.blackbuild.gradle-conventions.test.project-version'
+            }
+            gradle.projectsEvaluated {
+                if (baseline) {
+                    baselineFile.text = groovy.json.JsonOutput.toJson([root: model(project), child: model(child)])
+                    return
+                }
+                def before = new groovy.json.JsonSlurper().parse(baselineFile)
+                def rootBefore = before.root
+                def rootAfter = model(project)
+                assert model(child) == before.child
+                assert rootAfter.tasks == (rootBefore.tasks + ['printVersion', 'canRelease']).sort()
+                assert rootAfter.extensions == (rootBefore.extensions + ['versionPolicy']).sort()
+                assert rootAfter.plugins.containsAll(rootBefore.plugins)
+                assert rootAfter.plugins.size() == rootBefore.plugins.size() + 1
+                assert rootAfter.repositories == rootBefore.repositories
+                assert rootAfter.buildscriptRepositories == rootBefore.buildscriptRepositories
+                assert configurations.empty && child.configurations.empty
+
+                println "runtime=${gradle.gradleVersion}/${Runtime.version().feature()}"
+                println "root=${version}"
+                println "child=${child.version}"
+            }
+            """);
+        initializeRepository("main");
+        annotate("stage/2.0.0/candidate");
+        annotate("v2.0.0-rc.0");
+        var before = sourceSnapshot();
+        versionRunner("modelOnly", "-PfixtureBaseline").build();
+        String output = versionRunner("printVersion").build().getOutput();
+        assertEquals(List.of("runtime=9.7.1/" + Runtime.version().feature(), "root=2.0.0-rc.0",
+            "child=2.0.0-rc.0", "2.0.0-rc.0"), output.lines().toList());
+        assertSourceSnapshot(before);
+        assertNoCredentialSentinel(output);
+        try (var paths = Files.walk(projectDirectory)) {
+            for (Path file : paths.filter(Files::isRegularFile).toList()) {
+                assertNoCredentialSentinel(Files.readString(file, StandardCharsets.ISO_8859_1));
+            }
+        }
+    }
 
     @Test
     void marksTrackedAndUntrackedDevelopmentChangesAndRestoresTheCleanVersion() throws Exception {
@@ -138,10 +230,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         annotate("v2.0.0-rc.0");
 
         var before = sourceSnapshot();
-        var runner = versionRunner("canRelease", "--configuration-cache");
-        var arguments = new ArrayList<>(runner.getArguments());
-        arguments.remove("--quiet");
-        runner.withArguments(arguments);
+        var runner = cachedVersionRunner("canRelease");
         for (String cacheMessage : List.of("Configuration cache entry stored.", "Reusing configuration cache.")) {
             String output = runner.buildAndFail().getOutput();
             assertTrue(output.contains(cacheMessage), output);
@@ -162,10 +251,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         var before = sourceSnapshot();
         var inputs = finalInputs(head(), "main", "2.0.0");
         assertVersion("2.0.0", inputs);
-        var cachedBuild = versionRunner("buildFinal", finalInputs(head(), "main", "2.0.0", "--configuration-cache"));
-        var arguments = new ArrayList<>(cachedBuild.getArguments());
-        arguments.remove("--quiet");
-        cachedBuild.withArguments(arguments);
+        var cachedBuild = cachedVersionRunner("buildFinal", finalInputs(head(), "main", "2.0.0"));
         String first = cachedBuild.build().getOutput();
         assertTrue(first.lines().anyMatch("2.0.0/2.0.0"::equals), first);
         String reused = cachedBuild.build().getOutput();
@@ -1210,7 +1296,13 @@ class ProjectVersionConventionPluginFunctionalTest {
             String calls = Files.readString(toolsDirectory.resolve("calls"));
             assertFalse(calls.isBlank(), "Expected the Git audit shim to observe the build");
             assertFalse(calls.contains("REJECTED "), calls);
+            assertNoCredentialSentinel(calls);
         }
+    }
+
+    private void assertNoCredentialSentinel(String text) {
+        assertFalse(text.contains(CREDENTIAL_NAME), "Fixture credential name was exposed");
+        assertFalse(text.contains(CREDENTIAL_VALUE), "Fixture credential value was exposed");
     }
 
     private String head() throws Exception {
@@ -1238,6 +1330,10 @@ class ProjectVersionConventionPluginFunctionalTest {
     private void initialize(String branch, String buildScript) throws Exception {
         writeMultiProjectFixture();
         Files.writeString(projectDirectory.resolve("build.gradle"), buildScript, StandardOpenOption.APPEND);
+        initializeRepository(branch);
+    }
+
+    private void initializeRepository(String branch) throws Exception {
         git("init", "--initial-branch=" + branch);
         git("config", "maintenance.auto", "false");
         git("config", "user.name", "Gradle Conventions Test");
@@ -1246,10 +1342,6 @@ class ProjectVersionConventionPluginFunctionalTest {
         git("commit", "-m", "Initial fixture");
         origin = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
         git("remote", "add", "origin", "http://127.0.0.1:" + origin.getLocalPort() + "/fixture.git");
-        if (Files.getFileStore(toolsDirectory).supportsFileAttributeView("posix")) {
-            auditedEnvironment = new HashMap<>(System.getenv());
-            auditedEnvironment.put("VERSION_FIXTURE_GIT_CALLS", toolsDirectory.resolve("calls").toString());
-        }
     }
 
     private void annotate(String tag) throws IOException, InterruptedException {
@@ -1289,12 +1381,34 @@ class ProjectVersionConventionPluginFunctionalTest {
     private GradleRunner versionRunner(String task, String... properties) {
         var arguments = new ArrayList<>(List.of(task, "--offline", "--quiet"));
         arguments.addAll(List.of(properties));
+        if (auditedEnvironment == null && toolsDirectory.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            auditedEnvironment = new HashMap<>(System.getenv());
+            auditedEnvironment.put("VERSION_FIXTURE_GIT_CALLS", toolsDirectory.resolve("calls").toString());
+            auditedEnvironment.put(CREDENTIAL_NAME, CREDENTIAL_VALUE);
+        }
         GradleRunner runner = GradleRunner.create().withProjectDir(projectDirectory.toFile())
             .withPluginClasspath().withArguments(arguments);
         if (auditedEnvironment != null) {
             runner.withEnvironment(auditedEnvironment).withTestKitDir(auditTestKitDirectory.toFile());
         }
         return runner;
+    }
+
+    private GradleRunner cachedVersionRunner(String task, String... properties) {
+        var runner = versionRunner(task, properties);
+        var arguments = new ArrayList<>(runner.getArguments());
+        arguments.remove("--quiet");
+        arguments.add("--configuration-cache");
+        return runner.withArguments(arguments);
+    }
+
+    private void assertCachedOutput(GradleRunner runner, String cacheMessage, String expected) throws IOException {
+        var before = sourceSnapshot();
+        String output = runner.build().getOutput();
+        assertTrue(output.contains(cacheMessage), output);
+        assertEquals(List.of(expected), output.lines()
+            .filter(line -> line.matches("[0-9]+[.][0-9]+[.][0-9]+.*")).toList(), output);
+        assertSourceSnapshot(before);
     }
 
     private void writeMultiProjectFixture() throws IOException {
@@ -1322,20 +1436,18 @@ class ProjectVersionConventionPluginFunctionalTest {
         );
     }
 
-    private BuildResult runVersionTask() {
-        return GradleRunner.create()
-            .withProjectDir(projectDirectory.toFile())
-            .withPluginClasspath()
-            .withArguments("showProjectVersions", "--quiet")
-            .build();
+    private BuildResult runVersionTask() throws IOException {
+        var before = sourceSnapshot();
+        BuildResult result = versionRunner("showProjectVersions").build();
+        assertSourceSnapshot(before);
+        return result;
     }
 
-    private BuildResult runVersionTaskAndFail() {
-        return GradleRunner.create()
-            .withProjectDir(projectDirectory.toFile())
-            .withPluginClasspath()
-            .withArguments("showProjectVersions", "--quiet")
-            .buildAndFail();
+    private BuildResult runVersionTaskAndFail() throws IOException {
+        var before = sourceSnapshot();
+        BuildResult result = versionRunner("showProjectVersions").buildAndFail();
+        assertSourceSnapshot(before);
+        return result;
     }
 
     private String reportedVersion(BuildResult result, String project) {

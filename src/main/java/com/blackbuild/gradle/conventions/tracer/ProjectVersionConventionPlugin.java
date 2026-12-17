@@ -318,6 +318,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         return project.getProviders().exec(spec -> {
             spec.setWorkingDir(project.getRootDir());
             spec.environment("GIT_NO_LAZY_FETCH", "1");
+            spec.environment("GIT_ALLOW_PROTOCOL", "");
             spec.commandLine(commandLine);
             spec.setIgnoreExitValue(true);
         });
