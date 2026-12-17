@@ -424,6 +424,34 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
+    void requiresTheCutOnMaintenanceFirstParentHistory() throws Exception {
+        initialize("main");
+        annotate("stage/1.4.0/candidate");
+        git("branch", "release/1.4.x");
+        git("commit", "--allow-empty", "-m", "Main candidate successor");
+        assertVersion("1.4.0-rc.1");
+        annotate("v1.4.0-rc.1");
+
+        git("switch", "release/1.4.x");
+        git("commit", "--allow-empty", "-m", "Maintenance work");
+        assertVersionFailure("release/1.4.x", "no matching cut anchor or final tag");
+
+        git("switch", "main");
+        annotate("stage/1.4.0/cut");
+        assertVersion("1.4.0-rc.1");
+        git("switch", "release/1.4.x");
+        assertVersionFailure("release/1.4.x", "no matching cut anchor or final tag");
+
+        git("rebase", "main");
+        assertVersion("1.4.0-rc.2");
+        git("checkout", "--detach", "main");
+        assertVersion("1.4.0-rc.1");
+        git("switch", "main");
+        git("commit", "--allow-empty", "-m", "Main work after the cut");
+        assertVersion("1.5.0-dev.1+" + head());
+    }
+
+    @Test
     void viewsUnfinalizedCutIndependentlyFromBothLines() throws Exception {
         initialize("main");
         annotate("stage/1.4.0/candidate");
@@ -459,8 +487,10 @@ class ProjectVersionConventionPluginFunctionalTest {
         annotate("v1.4.0-rc.0");
         assertVersion("1.4.0-rc.0");
         git("commit", "--allow-empty", "-m", "Untagged maintenance build");
-        assertVersionFailure("release/1.4.x", "no matching lifecycle anchor");
+        assertVersionFailure("release/1.4.x", "no matching cut anchor or final tag");
         annotate("stage/1.4.0/candidate");
+        assertVersionFailure("release/1.4.x", "no matching cut anchor or final tag");
+        annotate("stage/1.4.0/cut");
         assertVersion("1.4.0-rc.0");
     }
 

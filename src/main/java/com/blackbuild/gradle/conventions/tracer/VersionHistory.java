@@ -130,12 +130,12 @@ final class VersionHistory {
                 throw invalid(event.first.name(), "does not match release line '" + line + "'");
             }
 
-            // Before the maintenance line starts, inherited commits use the main lifecycle.
+            // Inherited commits use the main lifecycle until the matching handoff.
             ownLine |= matchingLine && event.establishesLine();
-            state = advanceLine(state, position, event, matchingLine && !main);
+            state = advanceLine(state, position, event, ownLine && !main);
         }
         if (requireAnchor && !ownLine) {
-            throw new GradleException("Release line '" + line + "' has no matching lifecycle anchor or final tag.");
+            throw new GradleException("Release line '" + line + "' has no matching cut anchor or final tag on its first-parent history.");
         }
         return state;
     }
@@ -275,7 +275,7 @@ final class VersionHistory {
         }
 
         boolean establishesLine() {
-            return tags.containsKey(Kind.FINAL) || ANCHOR_ORDER.stream().anyMatch(tags::containsKey);
+            return tags.containsKey(Kind.FINAL) || tags.containsKey(Kind.CUT);
         }
 
         List<VersionTag> orderedAnchors() {

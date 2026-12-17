@@ -66,6 +66,9 @@ reader of current refs cannot detect a backdated tag or prove what an earlier ch
   `1.5.0-dev.0+SHA` and `main` can no longer release the transferred core. Its first descendant starts at `dev.1`. The branch ref itself has no effect on
   main version calculation. Adapters enforce release authority, including for historical checkouts that cannot
   observe the cut on their first-parent history.
+- A maintenance branch needs a matching pre-final cut or final tag on its first-parent history before it can
+  produce a branch-derived version. A standalone milestone, candidate, or bump anchor does not establish
+  the line. An eligible exact release tag can still identify a tagged build without a matching handoff.
 - Feature and bug branches remain development-only with VERSION-4 lineage, normalized branch suffix, inherited
   core at the uniquely resolved named-line fork, and distance from that fork. Validate reserved tags on the
   checkout's first-parent history. To qualify a historical release tag for the inherited core, the policy marker
