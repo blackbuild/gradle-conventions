@@ -7,6 +7,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Objects;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
@@ -23,7 +24,7 @@ final class VersionHistory {
     private static final List<Kind> EXACT_PRECEDENCE = List.of(Kind.FINAL, Kind.RELEASE_CANDIDATE, Kind.RELEASE_MILESTONE);
     private static final State INITIAL = new State(new Core(BigInteger.ZERO, BigInteger.ONE, BigInteger.ZERO), Stage.DEV, -1);
 
-    private final Map<Integer, Events> events = new TreeMap<>();
+    private final NavigableMap<Integer, Events> events = new TreeMap<>();
     private final int tip;
     private final String exactRelease;
 
@@ -89,7 +90,7 @@ final class VersionHistory {
             .filter(VersionTag::annotated).map(tag -> tag.name().substring(1)).findFirst().orElse(null);
     }
 
-    void validateBranchIndependentTransitions() {
+    private void validateBranchIndependentTransitions() {
         State state = INITIAL;
         for (var entry : events.entrySet()) {
             int position = entry.getKey();
@@ -107,8 +108,14 @@ final class VersionHistory {
         }
     }
 
-    String inheritedCore(String line) {
-        return branchState(line, true).core().toString();
+    String inheritedCore(VersionHistory fork, String line) {
+        State forkState = fork.branchState(line, true);
+        State state = forkState;
+        boolean maintenance = !line.equals("main");
+        for (var entry : events.tailMap(fork.tip, false).entrySet()) {
+            state = advanceLine(state, entry.getKey(), entry.getValue(), maintenance);
+        }
+        return forkState.core().toString();
     }
 
     private State branchState(String line, boolean requireAnchor) {
@@ -123,23 +130,25 @@ final class VersionHistory {
                 throw invalid(event.first.name(), "does not match release line '" + line + "'");
             }
 
-            boolean maintenance = matchingLine && !main;
-            List<VersionTag> anchors = event.orderedAnchors();
-            for (VersionTag anchor : anchors) {
-                state = transition(state, anchor, position, !maintenance);
-            }
-
             // Before the maintenance line starts, inherited commits use the main lifecycle.
-            VersionTag finalTag = event.tags.get(Kind.FINAL);
-            ownLine |= matchingLine && (!anchors.isEmpty() || finalTag != null);
-            if (finalTag != null && (maintenance || !event.tags.containsKey(Kind.CUT))) {
-                validateFinalCore(state, finalTag);
-                state = new State(finalTag.core().next(maintenance),
-                    maintenance ? Stage.CANDIDATE : Stage.DEV, position);
-            }
+            ownLine |= matchingLine && event.establishesLine();
+            state = advanceLine(state, position, event, matchingLine && !main);
         }
         if (requireAnchor && !ownLine) {
             throw new GradleException("Release line '" + line + "' has no matching lifecycle anchor or final tag.");
+        }
+        return state;
+    }
+
+    private State advanceLine(State state, int position, Events event, boolean maintenance) {
+        for (VersionTag anchor : event.orderedAnchors()) {
+            state = transition(state, anchor, position, !maintenance);
+        }
+        VersionTag finalTag = event.tags.get(Kind.FINAL);
+        if (finalTag != null && (maintenance || !event.tags.containsKey(Kind.CUT))) {
+            validateFinalCore(state, finalTag);
+            return new State(finalTag.core().next(maintenance),
+                maintenance ? Stage.CANDIDATE : Stage.DEV, position);
         }
         return state;
     }
@@ -263,6 +272,10 @@ final class VersionHistory {
 
         Core core() {
             return first.core();
+        }
+
+        boolean establishesLine() {
+            return tags.containsKey(Kind.FINAL) || ANCHOR_ORDER.stream().anyMatch(tags::containsKey);
         }
 
         List<VersionTag> orderedAnchors() {

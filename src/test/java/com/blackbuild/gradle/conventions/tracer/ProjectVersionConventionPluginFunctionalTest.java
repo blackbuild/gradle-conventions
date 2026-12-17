@@ -618,6 +618,16 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
+    void validatesFeatureAnchorsAgainstTheResolvedForkCore() throws Exception {
+        initialize("main");
+        annotate("v1.2.3");
+        git("switch", "-c", "feature/readme");
+        git("commit", "--allow-empty", "-m", "Backward feature bump");
+        annotate("stage/1.2.5/bump");
+        assertVersionFailure("stage/1.2.5/bump", "backward");
+    }
+
+    @Test
     void usesForkPolicyForInheritedReleaseEligibility() throws Exception {
         initialize("main");
         git("tag", "v1.2.3");

@@ -70,7 +70,8 @@ reader of current refs cannot detect a backdated tag or prove what an earlier ch
   core at the uniquely resolved named-line fork, and distance from that fork. Validate reserved tags on the
   checkout's first-parent history. To qualify a historical release tag for the inherited core, the policy marker
   must be visible on the first-parent prefix ending at the resolved fork. A marker after the fork can validate
-  feature-local release history without qualifying an inherited lightweight release tag.
+  feature-local release history without qualifying an inherited lightweight release tag. Validate later
+  anchor transitions starting from the inherited lifecycle state. The feature version retains the fork core.
   Quality requests require a main or compatible maintenance branch context.
 
 ## Checkout context and Gradle surface

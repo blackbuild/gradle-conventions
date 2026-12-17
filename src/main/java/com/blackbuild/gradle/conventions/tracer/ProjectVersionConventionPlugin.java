@@ -53,8 +53,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         } else if (tagged) {
             version = history.buildVersion(null, head);
         } else {
-            history.validateBranchIndependentTransitions();
-            version = featureVersion(project, branch, head, path, tags);
+            version = featureVersion(project, branch, head, path, tags, history);
         }
 
         project.allprojects(candidate -> candidate.setVersion(version));
@@ -96,7 +95,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
     }
 
     private String featureVersion(Project project, String branch, String head, List<String> firstParentPath,
-                                  List<VersionHistory.GitTag> tags) {
+                                  List<VersionHistory.GitTag> tags, VersionHistory checkoutHistory) {
         String normalizedBranch = normalizeBranch(branch);
         List<ForkPoint> candidates = new ArrayList<>();
 
@@ -133,7 +132,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             );
         }
         List<String> forkHistory = firstParentPath.subList(forkPoint.distance(), firstParentPath.size());
-        return new VersionHistory(forkHistory, tags).inheritedCore(forkPoint.line())
+        return checkoutHistory.inheritedCore(new VersionHistory(forkHistory, tags), forkPoint.line())
             + "-dev." + normalizedBranch + "." + forkPoint.distance() + "+" + head;
     }
 
