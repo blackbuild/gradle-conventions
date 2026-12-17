@@ -91,21 +91,37 @@ reports `1.5.0-dev.1+SHA`.
 | `canRelease` | Defaults to `final`. `-Pversion.stage=milestone` or `candidate` checks the current release kind. On success, print the proposed metadata-free version on one line. Fail for ineligible stage or line, incorrect required RC evidence, or an existing local tag for the proposed identity, even when it points elsewhere. |
 | Root project extension | Two RC-before-final settings, one for `main` (default required) and one for maintenance lines (default optional). These settings affect `canRelease` only. |
 
-`canRelease` evaluates the current branch lifecycle independently of tag precedence for the build identity.
-A named checkout retains that branch context even when its build version comes from a release tag. An untagged
-detached checkout can use a validated `referenceBranch` for preflight. A tag-only checkout has no release-line
-context and cannot pass `canRelease`. With the main RC requirement disabled, a main development commit can
-propose a direct final. On failure, `canRelease` emits a diagnostic and no version line.
+`canRelease` evaluates the branch lifecycle independently of tag precedence for the build identity.
+A named checkout uses its checked-out branch. A detached checkout can supply a validated `referenceBranch`
+for preflight even when a release tag supplies the build version. A tag alone supplies no branch context.
 
-If A already has `v1.4.0-m.0`, adding a candidate anchor at A can make `canRelease` propose `1.4.0-rc.0`
-while ordinary builds still use `1.4.0-m.0`. Publishing that RC from A would need an explicit exact-build
-path. The ordinary candidate version is available on A's first untagged descendant.
+A milestone or candidate request must match the current stage and proposes the branch-derived stage version
+at HEAD, including its first-parent distance. A final request proposes the active branch core with no stage
+suffix. When RC evidence is required, the expected tag is `v<current candidate version>`. It must be annotated
+and point to HEAD. An RC for a different candidate number or an earlier commit does not qualify. The proposed
+version's own local tag blocks release even when it points elsewhere. On any failure, print a diagnostic and no
+version line.
 
-When RC is required for a final, the expected annotated RC tag must point to the exact candidate commit at
-HEAD. The adapter may allow a maintainer to designate that commit with the RC tag without publishing an RC
-artifact, for example after a documentation-only follow-up. The tag is evidence of source identity. The
-adapter owns any separate qualification and publication evidence, including burned versions that lack a Git
-tag. A passing local check grants no publication authority.
+The VERSION-6 fixtures use these examples. Each row assumes the proposed identity is locally unused unless
+the row says otherwise.
+
+| Branch state at HEAD | Request | Expected result |
+| --- | --- | --- |
+| `main` at the `stage/2.0.0/milestone` anchor | `milestone` | Prints `2.0.0-m.0`. |
+| `main` at the `stage/2.0.0/candidate` anchor | `candidate` | Prints `2.0.0-rc.0`. A `milestone` request fails because the current stage is candidate. |
+| Same candidate anchor, with only `v2.0.0-m.0` at HEAD | `candidate` | Prints `2.0.0-rc.0` while `printVersion` still reports `2.0.0-m.0`. |
+| Same candidate anchor, with annotated `v2.0.0-rc.0` at HEAD | Default (`final`) | Prints `2.0.0`. A `candidate` request fails because its identity is used. |
+| Same candidate anchor, with RC required and the expected tag missing, lightweight, or on another commit | Default (`final`) | Fails and names the required annotated `v2.0.0-rc.0` at HEAD. |
+| Same candidate anchor, with both annotated `v2.0.0-rc.0` and an existing local `v2.0.0` | Default (`final`) | Fails because the final identity is used. |
+| `main` at `2.0.0-dev.1`, with the main RC requirement disabled | Default (`final`) | Prints `2.0.0`. |
+| `release/2.0.x` at `2.0.1-rc.2`, with the default maintenance policy and no RC tag | Default (`final`) | Prints `2.0.1`. |
+
+On the same-commit milestone-to-candidate row, publishing the RC from that commit would need an explicit
+exact-build path. The ordinary candidate version is available on the first untagged descendant. An adapter
+may allow a maintainer to designate a commit with the RC tag without publishing an RC artifact, for example
+after a documentation-only follow-up. The tag is evidence of source identity. The adapter owns qualification
+and publication evidence, including burned versions that lack a Git tag. A passing local check grants no
+publication authority.
 
 Keep interface details such as the extension name provisional until the fixture is admitted. Defer
 `releaseStatus` to a separate follow-up after the calculator and checks are proven. The initial ScHelm/KlumAST
@@ -132,10 +148,22 @@ Convert the VERSION-4 case that ignores `v9.9.9suffix` to a hard diagnostic and 
 with a name outside the reserved namespaces. Fixtures using lightweight historical finals need the explicit
 cutover or annotated fixture tags.
 
+### Historical cutover fixtures
+
+Use real Git tags. A valid marker is the annotated `version-policy/1` tag targeting a commit on the
+evaluated first-parent history. Only one Git ref has that name. The repository protects it against moves.
+
+| History | Expected result |
+| --- | --- |
+| Lightweight `v1.2.3` on A, valid marker on its first-parent successor B | B builds as `1.3.0-dev.1+SHA`. The lightweight final qualifies as a historical anchor. |
+| Lightweight release tag at B or a subsequent first-parent commit | Fails and names the release tag and the annotation requirement. Exercise the marker commit and a later commit separately. |
+| Lightweight release tag on the evaluated line with no marker, or with a valid marker only on a merged side parent | Fails and names the release tag. The historical exception applies only when the marker is on the evaluated first-parent history. |
+| Misnamed `version-policy/01` or lightweight `version-policy/1` on the evaluated line, or `version-policy/1` that cannot peel to a commit | Fails and names the invalid marker and its violated rule. |
+
 | Slice | Fixture evidence |
 | --- | --- |
-| VERSION-5 | Ordinary stage identity and stdout, same-commit promotion, pre-final cut viewed from both lines, post-final maintenance candidate distance, bump reset and monotonicity, first-parent distance and no reset from prerelease tags, historical marker boundary and hard diagnostics. Cover detached rebuild with a local branch context, missing or incompatible refs, and conflicting tags. Assert milestone, RC, and final tag precedence in named and detached checkouts, plus the first untagged successor after a final. |
-| VERSION-6 | `canRelease` default and success stdout, direct maintenance final, branch-specific RC defaults and overrides, exact RC type and target, and existing identity rejection. |
+| VERSION-5 | Ordinary stage identity and stdout, same-commit promotion, pre-final cut viewed from both lines, post-final maintenance candidate distance, bump reset and monotonicity, first-parent distance and no reset from prerelease tags, the historical cutover fixture matrix and hard diagnostics. Cover detached rebuild with a local branch context, missing or incompatible refs, and conflicting tags. Assert milestone, RC, and final tag precedence in named and detached checkouts, plus the first untagged successor after a final. |
+| VERSION-6 | `canRelease` default and success stdout, the proposal table above, branch-specific RC defaults and overrides, exact RC type and target, and existing identity rejection. |
 | VERSION-7, separately admitted | Adapter preflight handoff and configuration-time final selection. Agree the exact input and fixture behavior for inconsistent source, version, or preflight evidence. |
 
 Use ADR 0003's read-only and no-network assertions on new paths. Ref visibility, remote uniqueness, and
