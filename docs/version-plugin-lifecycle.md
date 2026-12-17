@@ -7,9 +7,10 @@ The [implementation plan](version-plugin-implementation-plan.md) controls slice 
 ## Invariants and ownership
 
 One repository is one product with one lifecycle. Root, subprojects, and artifact variants share one version.
-Ordinary identities are reproducible under protected history. An ordinary quality build may use `+<full SHA>`.
-A released milestone, RC, or final has no build metadata and has an immutable annotated `v<version>` tag
-pointing to the same commit. Annotation can link to qualification evidence. Signing is optional future work.
+Version calculation is reproducible for a commit, its branch context, and its protected lifecycle refs.
+Development identities contain `+<full SHA>`. Milestone, RC, and final identities have no build metadata.
+A released version has an immutable annotated `v<version>` tag pointing to the same commit. Annotation can
+link to qualification evidence. Signing is optional future work.
 
 Protect the first-parent history of `main` and each `release/<major>.<minor>.x` line. Integrations preserve
 the previous named-line tip as first parent. Merging the line into a feature and fast-forwarding that feature
@@ -35,10 +36,11 @@ external qualification, workflows, and adoption.
   `version-policy/`, and `v` followed by a digit. Unrelated names and release tags reachable only by a side
   parent do not affect calculation.
 
-For ordinary builds, anchors and final tags take effect on their first subsequent first-parent commit. The
-tagged commit keeps its ordinary identity. For quality release calculations an anchor at HEAD is visible at
-distance `0`. Adapters protect refs and make a state-changing tag visible before builds see its first eligible
-descendant. A pure reader of current refs cannot detect a backdated tag or prove what an earlier checkout saw.
+An explicit stage anchor at HEAD selects the ordinary stage and core at distance `0`. Adding an anchor or
+promoting the same commit can therefore change its ordinary identity. This is a deliberate transition recorded
+by a protected immutable ref. A final closes the old cycle and anchors the next cycle on its first subsequent
+first-parent commit. Adapters make transition refs visible before builds that are meant to observe them. A pure
+reader of current refs cannot detect a backdated tag or prove what an earlier checkout saw.
 
 ## Stage and line rules
 
@@ -47,71 +49,79 @@ descendant. A pure reader of current refs cannot detect a backdated tag or prove
   A completed final anchors the **next** cycle. Milestone and RC release tags leave stage distance unchanged.
 - For the same core, quality stage progression is forward. `main` may skip milestone. Any supported stage
   anchor can start a strictly higher core from any stage. For example, `stage/2.0.0/candidate` selects
-  `2.0.0-rc.0` for the release query at HEAD and `2.0.0-rc.1+SHA` on its first descendant.
-  An explicit `bump` selects development and restarts its distance, so its first descendant is
-  `2.0.0-dev.1+SHA`. A maintenance bump is in scope only if it can reuse this rule with the declared
+  `2.0.0-rc.0` at HEAD and `2.0.0-rc.1` on its first descendant.
+  An explicit `bump` selects development at `2.0.0-dev.0+SHA` and restarts its distance. A maintenance bump is in scope only if it can reuse this rule with the declared
   major/minor check. Projects own policies on required stages. Alpha and beta remain future extensions.
-- Multiple quality anchors for the same core can share a commit. The release query selects the latest
-  stage in stage order. A milestone-to-candidate promotion at HEAD changes the proposal from `m.0` to
-  `rc.0` and preserves the ordinary identity. A matching final may coexist at that commit and closes the
+- Multiple quality anchors for the same core can share a commit. The ordinary build selects the latest
+  stage in stage order. A milestone-to-candidate promotion at HEAD changes its version from `m.0` to
+  `rc.0`. A matching final may coexist at that commit and closes the
   cycle for descendants. Different cores competing at one commit fail.
 - A post-final maintenance cut uses the matching final as its implicit candidate anchor. After `v1.4.0`,
   the first main descendant is `1.5.0-dev.1+SHA` and the first `release/1.4.x` descendant is
-  `1.4.1-rc.1+SHA`. Candidate numbering continues across unpublished commits.
+  `1.4.1-rc.1`. Candidate numbering continues across unpublished commits.
 - A pre-final cut requires an annotated `stage/1.4.0/cut` on the cut commit. It transfers release proposals
   for `1.4.0` to `release/1.4.x`. That line inherits any existing candidate anchor for the core, or starts
-  candidate at distance zero at the cut. At and after the cut, the local release check on `main` rejects
-  proposals for the transferred core. The first main descendant starts `1.5.0-dev.1+SHA`. Naming or
-  fetching a branch never changes an ordinary main identity. Adapters enforce the protected cut and release
-  authority, including for historical checkouts that cannot observe the cut on their first-parent history.
-  Before fixture admission, pin whether a pure query on `main` at the cut commit reports the mathematical
-  proposal for the transferred core or fails as ineligible. In either case `canRelease` fails there for that core.
+  candidate at distance zero at the cut. At the cut commit, `main` starts `1.5.0-dev.0+SHA` and can no longer
+  release the transferred core. Its first descendant starts at `dev.1`. The branch ref itself has no effect on
+  main version calculation. Adapters enforce release authority, including for historical checkouts that cannot
+  observe the cut on their first-parent history.
 - Feature and bug branches remain development-only with VERSION-4 lineage, normalized branch suffix, inherited
-  core at the uniquely resolved named-line fork, and distance from that fork. Quality requests require a named
-  main or compatible maintenance checkout.
+  core at the uniquely resolved named-line fork, and distance from that fork. Quality requests require a main or compatible maintenance branch context.
 
-## Gradle surface
+## Checkout context and Gradle surface
+
+A named checkout uses its checked-out branch. Reject a conflicting `referenceBranch`. In a detached checkout,
+an eligible annotated release tag at HEAD takes precedence and supplies its exact version. If several tags
+represent stages of the same core, final wins over RC, and RC over milestone. Conflicting cores or different
+numbers for the same stage at HEAD fail with the tag names. Stage anchors and lightweight historical tags
+cannot supply an exact detached identity.
+
+A detached checkout with no eligible release tag requires `-PreferenceBranch=<branch>`. The named local
+branch must have HEAD on its first-parent history. At a pre-final cut, the same SHA can rebuild as
+`1.5.0-dev.0+SHA` with `referenceBranch=main` or `1.4.0-rc.2` with `referenceBranch=release/1.4.x`.
 
 | Surface | Contract |
 | --- | --- |
-| Ordinary `project.version` | Uniform SHA-bearing stage identity for root and subprojects. On a stage anchor, cut, or release tag commit it keeps the ordinary identity that preceded the tag. |
-| `printReleaseVersion --quiet` | Prints one metadata-free line for the current quality-stage proposal, including `.0` at a quality anchor. Maintenance cycles supply implicit candidate proposals. `-Prelease.mode=final` explicitly requests the final core. Earlier stages are represented by their release tags once published. |
-| `canRelease` | Defaults to `final`. `-Pversion.stage=milestone` or `candidate` requests a check of that release kind. Fail on ineligible stage or line, incorrect required RC evidence, or an existing local tag for the proposed identity, even when it points elsewhere. |
+| `project.version` and `printVersion` | One value for root and subprojects. `printVersion --quiet` prints that value on one stdout line. A candidate at its anchor builds and prints `rc.0`. |
+| `canRelease` | Defaults to `final`. `-Pversion.stage=milestone` or `candidate` checks the current release kind. On success, print the proposed metadata-free version on one line. Fail for ineligible stage or line, incorrect required RC evidence, or an existing local tag for the proposed identity, even when it points elsewhere. |
 | Root project extension | Two RC-before-final settings, one for `main` (default required) and one for maintenance lines (default optional). These settings affect `canRelease` only. |
 
 When RC is required for a final, the expected annotated RC tag must point to the exact candidate commit at
 HEAD. The adapter may allow a maintainer to designate that commit with the RC tag without publishing an RC
 artifact, for example after a documentation-only follow-up. The tag is evidence of source identity. The
 adapter owns any separate qualification and publication evidence, including burned versions that lack a Git
-tag. A local query or passing check grants no publication authority.
+tag. A passing local check grants no publication authority.
 
 Keep interface details such as the extension name provisional until the fixture is admitted. Defer
 `releaseStatus` to a separate follow-up after the calculator and checks are proven. The initial ScHelm/KlumAST
-scope has no dependency on exact `release.version` or a temporary production interface.
+scope has no dependency on a general exact-version override or a temporary production interface.
 
-## Later exact-build handoff
+## Later final-build handoff
 
-The adapter binds the query proposal to its source line and full commit SHA. A future exact build pins the
-same source. It can locally recompute the expected identity and require a matching annotated tag at HEAD
-before assigning the exact value uniformly. Reject a mixed exact-plus-query request. The adapter verifies
-cleanliness, authorization, remote refs, registry availability, and any approved tag sequencing. Exact mode
-and sequencing remain separately admitted in VERSION-7. Adapters that tag after publishing would need a
-sequencing decision before using this path.
+The project-owned release entry point, provisionally `buildFinal`, requires a successful `canRelease` check
+and binds the returned final version to the source line and full commit SHA. A separate Gradle invocation can
+then set the validated final during configuration for the same commit and line. The final-build input and local
+consistency checks are separately admitted in VERSION-7. The public entry point and the Gradle invocation
+mechanism are repository wiring. The shared convention supplies only local calculation and validation.
+
+The adapter owns clean-source and publication grants, artifact selection, remote and registry checks, and
+creation of the annotated final tag after successful publication. A preexisting tag is unnecessary for the
+first exact final build. It identifies later detached rebuilds.
 
 ## TestKit evidence for admission
 
-Agree exact outputs across real named Git histories through the existing test-only Gradle seam. Start with an
-admitted red fixture that rebuilds an anchor tip before and after tagging, asserts identical ordinary root and
-child versions, and proves query `.0` and descendant ordinary `.1`. Preserve the prior fixture expectations outside the
-intentional tag validation change. Convert the VERSION-4 case that ignores `v9.9.9suffix` to a hard diagnostic
-and preserve unrelated-tag coverage with a name outside the reserved namespaces. Fixtures using lightweight
-historical finals need the explicit cutover or annotated fixture tags.
+Agree exact outputs across real Git histories through the existing test-only Gradle seam. Start with an admitted
+red fixture proving the same root and child version as `printVersion --quiet` at a candidate anchor (`rc.0`) and
+its first descendant (`rc.1`). Preserve earlier fixture expectations outside intentional behavior changes.
+Convert the VERSION-4 case that ignores `v9.9.9suffix` to a hard diagnostic and preserve unrelated-tag coverage
+with a name outside the reserved namespaces. Fixtures using lightweight historical finals need the explicit
+cutover or annotated fixture tags.
 
 | Slice | Fixture evidence |
 | --- | --- |
-| VERSION-5 | Stable anchor-tip versions, single-line quality query, same-commit promotion, distinct ownership and distance through a pre-final cut, post-final maintenance candidate distance, bump reset and monotonicity, first-parent and no-release-tag-reset behavior, historical marker boundary and hard diagnostics. |
-| VERSION-6 | Final query and `canRelease` default, direct maintenance final, branch-specific RC defaults and overrides, exact RC type and target, existing identity rejection, same-commit RC/final and next-cycle identity. |
-| VERSION-7, separately admitted | Exact-mode sequencing and rejection of missing, lightweight, or wrong-commit tags, incompatible or detached checkouts, and mixed query/override inputs. |
+| VERSION-5 | Ordinary stage identity and stdout, same-commit promotion, pre-final cut viewed from both lines, post-final maintenance candidate distance, bump reset and monotonicity, first-parent distance and no reset from prerelease tags, historical marker boundary and hard diagnostics. Cover detached rebuild with a local branch context, missing or incompatible refs, annotated-tag precedence, and conflicting tags. |
+| VERSION-6 | `canRelease` default and success stdout, direct maintenance final, branch-specific RC defaults and overrides, exact RC type and target, and existing identity rejection. |
+| VERSION-7, separately admitted | Adapter preflight handoff and configuration-time final selection. Agree the exact input and fixture behavior for inconsistent source, version, or preflight evidence. |
 
 Use ADR 0003's read-only and no-network assertions on new paths. Ref visibility, remote uniqueness, and
 qualification belong to adapter evidence during authorized adoption.

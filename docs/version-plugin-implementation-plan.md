@@ -15,7 +15,7 @@ production plugin ID, publication coordinate, publication, tag creation, credent
 adoption.  Repository adapters keep those decisions.
 
 The calculator stays a deep module: consumers observe a uniform root/subproject `project.version` and later a
-read-only version query and local release check.  Fixtures observe Gradle behavior rather than implementation classes.  All Git observation is
+`printVersion` and a read-only local release check.  Fixtures observe Gradle behavior rather than implementation classes.  All Git observation is
 read-only and fail-closed; no slice may introduce a Git write, network access, credential read, release task, registry,
 or workflow orchestration.
 
@@ -28,9 +28,9 @@ or workflow orchestration.
 | VERSION-3 | Unsafe repository-state rejection | Detached, shallow, missing-Git, and unborn-HEAD fixtures fail during configuration with actionable diagnostics | Any fallback or synthetic version |
 | VERSION-4 | Feature/bug lineage and normalized branch identity | Unique nearest eligible first-parent fork point selects `main` or `release/*`; normalized feature/bug suffix and inherited line are proven | Ambiguous/no-line fallback and adapter integration |
 | VERSION-5 lifecycle prerequisite | Record the agreed lifecycle and approve fixture expectations | Focused Spec and Standards review, then admission of the first red fixture | Resolver or task implementation |
-| VERSION-5 | Stage-aware ordinary identity and read-only quality query | TestKit proves stable ordinary identity, query distance zero, bump and branch-cut behavior, and tag-policy diagnostics | Final query, local release check, exact override |
-| VERSION-6 | Explicit final query and local `canRelease` check | TestKit proves direct maintenance finals, branch-specific RC policy, same-commit annotated RC evidence, and local identity conflicts | Release status reporting, remote checks, authorization or mutation |
-| VERSION-7 | Deferred exact `release.version` validation | Separate admission defines exact-mode sequencing and proves local annotated tag/commit consistency | Remote availability, authority, and publication validation |
+| VERSION-5 | Stage-aware build identity and `printVersion` | TestKit proves anchor distance zero, branch-cut ownership, detached rebuild rules, and tag-policy diagnostics | Local release preflight and final-build selection |
+| VERSION-6 | Local `canRelease` preflight and version output | TestKit proves direct maintenance finals, branch-specific RC policy, same-commit annotated RC evidence, and local identity conflicts | Release status reporting, final-build selection, remote checks |
+| VERSION-7 | Deferred configuration-time final selection | Separate admission defines the exact input for the adapter preflight handoff and verifies local commit, line, and version consistency | Adapter orchestration, publication, and remote checks |
 | VERSION-8 | Dirty development identity | Tracked and untracked changes add the documented marker without permitting a public identity | Repository-specific clean/publish guards |
 | VERSION-9 | Compatibility and negative-capability hardening | Fixture matrix establishes supported Gradle/JDK evidence, read-only Git allowlist, no network/credentials/release tasks, and configuration-cache behavior where applicable | Consumer rollout and replacing Nebula in any adapter |
 
@@ -42,8 +42,7 @@ the change's normal decision process rather than adopted automatically.
 
 VERSION-4 landed in [#15](https://github.com/blackbuild/gradle-conventions/pull/15). The lifecycle decisions are
 recorded. VERSION-5 implementation waits for review of the revised contract, exact fixture outputs, and admission
-of the first red TestKit case through the existing harness. VERSION-6 follows with the final query and local
-release check. The initial ScHelm/KlumAST scope does not depend on VERSION-7. Exact-mode work, release status
+of the first red TestKit case through the existing harness. VERSION-6 follows with the local release preflight and its version output. The initial ScHelm/KlumAST scope does not depend on VERSION-7. Exact-mode work, release status
 reporting, and consumer adoption remain separately admitted.
 
 ## Proposed stacked-delivery discipline
