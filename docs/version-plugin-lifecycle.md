@@ -64,6 +64,8 @@ descendant. A pure reader of current refs cannot detect a backdated tag or prove
   proposals for the transferred core. The first main descendant starts `1.5.0-dev.1+SHA`. Naming or
   fetching a branch never changes an ordinary main identity. Adapters enforce the protected cut and release
   authority, including for historical checkouts that cannot observe the cut on their first-parent history.
+  Before fixture admission, pin whether a pure query on `main` at the cut commit reports the mathematical
+  proposal for the transferred core or fails as ineligible. In either case `canRelease` fails there for that core.
 - Feature and bug branches remain development-only with VERSION-4 lineage, normalized branch suffix, inherited
   core at the uniquely resolved named-line fork, and distance from that fork. Quality requests require a named
   main or compatible maintenance checkout.
@@ -100,8 +102,10 @@ sequencing decision before using this path.
 
 Agree exact outputs across real named Git histories through the existing test-only Gradle seam. Start with an
 admitted red fixture that rebuilds an anchor tip before and after tagging, asserts identical ordinary root and
-child versions, and proves query `.0` and descendant ordinary `.1`. Keep the prior fixture expectations.
-Fixtures using lightweight historical finals need the explicit cutover or annotated fixture tags.
+child versions, and proves query `.0` and descendant ordinary `.1`. Preserve the prior fixture expectations outside the
+intentional tag validation change. Convert the VERSION-4 case that ignores `v9.9.9suffix` to a hard diagnostic
+and preserve unrelated-tag coverage with a name outside the reserved namespaces. Fixtures using lightweight
+historical finals need the explicit cutover or annotated fixture tags.
 
 | Slice | Fixture evidence |
 | --- | --- |
