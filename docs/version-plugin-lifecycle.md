@@ -36,7 +36,7 @@ external qualification, workflows, and adoption.
   `version-policy/`, and `v` followed by a digit. Unrelated names and release tags reachable only by a side
   parent do not affect calculation.
 
-An explicit stage anchor at HEAD selects the ordinary stage and core at distance `0`. Adding an anchor or
+For a branch-derived build, an explicit stage anchor at HEAD selects the stage and core at distance `0`. Adding an anchor or
 promoting the same commit can therefore change its ordinary identity. This is a deliberate transition recorded
 by a protected immutable ref. A final closes the old cycle and anchors the next cycle on its first subsequent
 first-parent commit. Adapters make transition refs visible before builds that are meant to observe them. A pure
@@ -52,17 +52,18 @@ reader of current refs cannot detect a backdated tag or prove what an earlier ch
   `2.0.0-rc.0` at HEAD and `2.0.0-rc.1` on its first descendant.
   An explicit `bump` selects development at `2.0.0-dev.0+SHA` and restarts its distance. A maintenance bump is in scope only if it can reuse this rule with the declared
   major/minor check. Projects own policies on required stages. Alpha and beta remain future extensions.
-- Multiple quality anchors for the same core can share a commit. The ordinary build selects the latest
-  stage in stage order. A milestone-to-candidate promotion at HEAD changes its version from `m.0` to
-  `rc.0`. A matching final may coexist at that commit and closes the
-  cycle for descendants. Different cores competing at one commit fail.
+- Multiple quality anchors for the same core can share a commit. Branch calculation selects the latest
+  stage in stage order. A milestone-to-candidate promotion at HEAD changes the branch-derived version
+  from `m.0` to `rc.0`. An eligible release tag at HEAD takes precedence for the build identity. A matching
+  final may coexist at that commit and closes the cycle for descendants. Different cores competing at one
+  commit fail.
 - A post-final maintenance cut uses the matching final as its implicit candidate anchor. After `v1.4.0`,
   the first main descendant is `1.5.0-dev.1+SHA` and the first `release/1.4.x` descendant is
   `1.4.1-rc.1`. Candidate numbering continues across unpublished commits.
 - A pre-final cut requires an annotated `stage/1.4.0/cut` on the cut commit. It transfers release proposals
   for `1.4.0` to `release/1.4.x`. That line inherits any existing candidate anchor for the core, or starts
-  candidate at distance zero at the cut. At the cut commit, `main` starts `1.5.0-dev.0+SHA` and can no longer
-  release the transferred core. Its first descendant starts at `dev.1`. The branch ref itself has no effect on
+  candidate at distance zero at the cut. At the cut commit, the branch-derived version on `main` starts at
+  `1.5.0-dev.0+SHA` and `main` can no longer release the transferred core. Its first descendant starts at `dev.1`. The branch ref itself has no effect on
   main version calculation. Adapters enforce release authority, including for historical checkouts that cannot
   observe the cut on their first-parent history.
 - Feature and bug branches remain development-only with VERSION-4 lineage, normalized branch suffix, inherited
@@ -70,26 +71,35 @@ reader of current refs cannot detect a backdated tag or prove what an earlier ch
 
 ## Checkout context and Gradle surface
 
-A named checkout uses its checked-out branch. Reject a conflicting `referenceBranch`. In a detached checkout,
-an eligible annotated release tag at HEAD takes precedence and supplies its exact version. If several tags
-represent stages of the same core, final wins over RC, and RC over milestone. Conflicting cores or different
-numbers for the same stage at HEAD fail with the tag names. Stage anchors and lightweight historical tags
-cannot supply an exact detached identity.
+An eligible annotated release tag at HEAD supplies the exact build version on both named and detached checkouts.
+When several tags represent stages of the same core, final wins over RC, and RC over milestone. Conflicting cores
+or different numbers for the same stage at HEAD fail with the tag names. Stage anchors and lightweight historical
+tags cannot supply an exact identity.
 
-A detached checkout with no eligible release tag requires `-PreferenceBranch=<branch>`. The named local
-branch must have HEAD on its first-parent history. At a pre-final cut, the same SHA can rebuild as
+With no eligible release tag, a named checkout uses its checked-out branch. A detached checkout requires
+`-PreferenceBranch=<branch>`. The named local branch must have HEAD on its first-parent history. Reject a
+conflicting `referenceBranch` on a named checkout. At an untagged pre-final cut, the same SHA can rebuild as
 `1.5.0-dev.0+SHA` with `referenceBranch=main` or `1.4.0-rc.2` with `referenceBranch=release/1.4.x`.
+
+For example, A has a `stage/1.4.0/candidate` anchor and both `v1.4.0-rc.0` and `v1.4.0`. Both a named
+`main` build and a detached build of A report `1.4.0`. The first untagged first-parent successor on `main`
+reports `1.5.0-dev.1+SHA`.
 
 | Surface | Contract |
 | --- | --- |
-| `project.version` and `printVersion` | One value for root and subprojects. `printVersion --quiet` prints that value on one stdout line. A candidate at its anchor builds and prints `rc.0`. |
+| `project.version` and `printVersion` | One value for root and subprojects. `printVersion --quiet` prints that value on one stdout line. At an untagged candidate anchor, the build prints `rc.0`. |
 | `canRelease` | Defaults to `final`. `-Pversion.stage=milestone` or `candidate` checks the current release kind. On success, print the proposed metadata-free version on one line. Fail for ineligible stage or line, incorrect required RC evidence, or an existing local tag for the proposed identity, even when it points elsewhere. |
 | Root project extension | Two RC-before-final settings, one for `main` (default required) and one for maintenance lines (default optional). These settings affect `canRelease` only. |
 
-For fixture review, use a validated `referenceBranch` as the line context for local preflight on an untagged
-detached checkout. A tag-selected exact rebuild has no release-line context and cannot pass `canRelease`.
-With the main RC requirement disabled, a main development commit can propose a direct final. On failure,
-`canRelease` emits a diagnostic and no version line.
+`canRelease` evaluates the current branch lifecycle independently of tag precedence for the build identity.
+A named checkout retains that branch context even when its build version comes from a release tag. An untagged
+detached checkout can use a validated `referenceBranch` for preflight. A tag-only checkout has no release-line
+context and cannot pass `canRelease`. With the main RC requirement disabled, a main development commit can
+propose a direct final. On failure, `canRelease` emits a diagnostic and no version line.
+
+If A already has `v1.4.0-m.0`, adding a candidate anchor at A can make `canRelease` propose `1.4.0-rc.0`
+while ordinary builds still use `1.4.0-m.0`. Publishing that RC from A would need an explicit exact-build
+path. The ordinary candidate version is available on A's first untagged descendant.
 
 When RC is required for a final, the expected annotated RC tag must point to the exact candidate commit at
 HEAD. The adapter may allow a maintainer to designate that commit with the RC tag without publishing an RC
@@ -124,7 +134,7 @@ cutover or annotated fixture tags.
 
 | Slice | Fixture evidence |
 | --- | --- |
-| VERSION-5 | Ordinary stage identity and stdout, same-commit promotion, pre-final cut viewed from both lines, post-final maintenance candidate distance, bump reset and monotonicity, first-parent distance and no reset from prerelease tags, historical marker boundary and hard diagnostics. Cover detached rebuild with a local branch context, missing or incompatible refs, annotated-tag precedence, and conflicting tags. |
+| VERSION-5 | Ordinary stage identity and stdout, same-commit promotion, pre-final cut viewed from both lines, post-final maintenance candidate distance, bump reset and monotonicity, first-parent distance and no reset from prerelease tags, historical marker boundary and hard diagnostics. Cover detached rebuild with a local branch context, missing or incompatible refs, and conflicting tags. Assert milestone, RC, and final tag precedence in named and detached checkouts, plus the first untagged successor after a final. |
 | VERSION-6 | `canRelease` default and success stdout, direct maintenance final, branch-specific RC defaults and overrides, exact RC type and target, and existing identity rejection. |
 | VERSION-7, separately admitted | Adapter preflight handoff and configuration-time final selection. Agree the exact input and fixture behavior for inconsistent source, version, or preflight evidence. |
 
