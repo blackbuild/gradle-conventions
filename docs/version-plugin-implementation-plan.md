@@ -2,7 +2,8 @@
 
 - Status: active, ordered implementation plan
 - Date: 2026-09-09
-- Design authority: [ADR 0003](adr/0003-credentials-free-project-version-convention.md)
+- Design authority: [ADR 0003](adr/0003-credentials-free-project-version-convention.md) and the pending
+  [lifecycle decision record](version-plugin-lifecycle.md)
 - Tracking design: [#8](https://github.com/blackbuild/gradle-conventions/issues/8) (closed)
 - Delivered foundation: VERSION-1 / [#10](https://github.com/blackbuild/gradle-conventions/issues/10), via [#11](https://github.com/blackbuild/gradle-conventions/pull/11) (merged)
 
@@ -26,9 +27,10 @@ or workflow orchestration.
 | VERSION-2 | Tagged `main` history | With `v1.2.3` followed by two commits, root and subproject receive `1.3.0-dev.2+<full SHA>` | RCs, maintenance/feature lines, modes, overrides, and dirty state |
 | VERSION-3 | Unsafe repository-state rejection | Detached, shallow, missing-Git, and unborn-HEAD fixtures fail during configuration with actionable diagnostics | Any fallback or synthetic version |
 | VERSION-4 | Feature/bug lineage and normalized branch identity | Unique nearest eligible first-parent fork point selects `main` or `release/*`; normalized feature/bug suffix and inherited line are proven | Ambiguous/no-line fallback and adapter integration |
-| VERSION-5 | Read-only `dev` and `candidate` handover calculation | Mode validation, RC progression, and a merged maintenance-side tag prove first-parent merge-order awareness | `final`, exact override, publishing or tag creation |
-| VERSION-6 | Read-only `final` handover calculation | A final is returned only from the latest matching first-parent RC; otherwise it fails | Any release authorization or mutation |
-| VERSION-7 | Exact `release.version` validation | Canonical final/RC input succeeds only on its compatible named line; feature, detached, malformed, and mode-combined inputs fail | Availability, authority, and publication validation |
+| VERSION-5 lifecycle prerequisite | Approve the lifecycle contract and fixture expectations | Maintainer resolves the bounded lifecycle decisions and admits the first red fixture | Resolver or task implementation |
+| VERSION-5 | Stage-aware ordinary identity and read-only `dev`, `milestone`, and `candidate` queries | TestKit proves stable anchor-tip identities, first-parent distance, branch eligibility, and stdout | `final`, exact override, publishing or tag creation |
+| VERSION-6 | Read-only `final` query | TestKit proves direct maintenance finals without an RC and the approved main final prerequisite | Any release authorization or mutation |
+| VERSION-7 | Deferred exact `release.version` validation | Separate admission defines exact-mode sequencing and proves local annotated tag/commit consistency | Remote availability, authority, and publication validation |
 | VERSION-8 | Dirty development identity | Tracked and untracked changes add the documented marker without permitting a public identity | Repository-specific clean/publish guards |
 | VERSION-9 | Compatibility and negative-capability hardening | Fixture matrix establishes supported Gradle/JDK evidence, read-only Git allowlist, no network/credentials/release tasks, and configuration-cache behavior where applicable | Consumer rollout and replacing Nebula in any adapter |
 
@@ -36,16 +38,13 @@ Each slice starts red, turns green with the smallest implementation that satisfi
 reviewed against fixed ADR invariants.  A Simplicity review is the default independent axis; findings are considered in
 the change's normal decision process rather than adopted automatically.
 
-## VERSION-2 admission
+## Next admission
 
-VERSION-2 is now admitted as the next isolated work package.  Its sole new fixture state is a real named `main` branch
-with canonical final tag `v1.2.3` and two subsequent commits.  The expected ordinary value is exactly
-`1.3.0-dev.2+<full-lowercase-HEAD-SHA>` at both the root and child project.  The implementation may add only the
-minimum read-only Git observation needed to select that first-parent final tag and count the two commits after it.
-
-It must not select a production plugin ID, add a public marker, add a task, interpret release candidates, inspect
-feature or maintenance branches, change dirty handling, or make adapter changes.  Completion requires the red/green
-fixture, the repository's supported JDK validation, the full check, and clean diff checks.
+VERSION-4 landed in [#15](https://github.com/blackbuild/gradle-conventions/pull/15). The next step is maintainer review
+of the lifecycle prerequisite. VERSION-5 implementation waits for a decision on the lifecycle contract, expected
+fixture outputs, and the first red TestKit case through the existing harness. VERSION-6 follows with final queries.
+The initial ScHelm/KlumAST scope reaches its calculation target at VERSION-6 and does not depend on VERSION-7.
+Any exact-mode work or consumer adoption requires separate admission.
 
 ## Proposed stacked-delivery discipline
 
