@@ -82,10 +82,16 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
                     + "' is development-only.");
             }
             String request = project.getProviders().gradleProperty("version.stage").getOrElse("final");
-            boolean requireRc = request.equals("final") && (line.equals("main")
-                ? policy.getRequireMainRc().get() : policy.getRequireMaintenanceRc().get());
-            String proposal = history.releaseProposal(line, request, requireRc);
-            return ignored -> System.out.println(proposal);
+            var requireRc = line.equals("main") ? policy.getRequireMainRc() : policy.getRequireMaintenanceRc();
+            var proposal = history.releaseProposal(line, request);
+            String version = proposal.version();
+            String missingRcEvidence = proposal.missingRcEvidence();
+            return ignored -> {
+                if (missingRcEvidence != null && requireRc.get()) {
+                    throw new GradleException(missingRcEvidence);
+                }
+                System.out.println(version);
+            };
         } catch (GradleException failure) {
             String diagnostic = failure.getMessage();
             return ignored -> { throw new GradleException(diagnostic); };

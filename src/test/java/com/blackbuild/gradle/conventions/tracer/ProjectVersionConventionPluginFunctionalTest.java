@@ -43,6 +43,8 @@ class ProjectVersionConventionPluginFunctionalTest {
     void proposesFinalFromTheMainCandidateAtHead() throws Exception {
         initialize("main");
         annotate("stage/2.0.0/candidate");
+        assertProposal("2.0.0-rc.0", "-Pversion.stage=candidate");
+        assertPreflightFailure("active candidate stage", "-Pversion.stage=milestone");
         annotate("v2.0.0-rc.0");
 
         assertProposal("2.0.0");
@@ -141,8 +143,11 @@ class ProjectVersionConventionPluginFunctionalTest {
         git("commit", "--allow-empty", "-m", "Development work");
 
         assertPreflightFailure("requires the active candidate stage");
-        Files.writeString(projectDirectory.resolve("build.gradle"), "\nversionPolicy { requireMainRc = false }\n",
-            StandardOpenOption.APPEND);
+        Files.writeString(projectDirectory.resolve("build.gradle"), """
+
+            tasks.named('canRelease').get()
+            versionPolicy { requireMainRc = false }
+            """, StandardOpenOption.APPEND);
         assertProposal("2.0.0");
         assertVersion("2.0.0-dev.1+" + head());
     }
@@ -188,11 +193,8 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     private void assertPreflightFailure(String diagnostic, String... properties) throws IOException {
-        var before = sourceSnapshot();
-        String output = versionRunner("canRelease", properties).buildAndFail().getOutput();
-        assertSourceSnapshot(before);
+        String output = taskFailureOutput("canRelease", properties);
         assertTrue(output.contains(diagnostic), output);
-        assertFalse(output.lines().anyMatch(line -> line.matches("[0-9]+[.][0-9]+[.][0-9]+.*")), output);
     }
 
     private void assertProposal(String expected, String... properties) throws IOException {
@@ -983,12 +985,17 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     private void assertVersionFailure(String diagnostic, String rule, String... properties) throws IOException {
-        var before = sourceSnapshot();
-        String output = versionRunner("printVersion", properties).buildAndFail().getOutput();
-        assertSourceSnapshot(before);
+        String output = taskFailureOutput("printVersion", properties);
         assertTrue(output.contains(diagnostic), output);
         assertTrue(output.contains(rule), output);
+    }
+
+    private String taskFailureOutput(String task, String... properties) throws IOException {
+        var before = sourceSnapshot();
+        String output = versionRunner(task, properties).buildAndFail().getOutput();
+        assertSourceSnapshot(before);
         assertFalse(output.lines().anyMatch(line -> line.matches("[0-9]+[.][0-9]+[.][0-9]+.*")), output);
+        return output;
     }
 
     private void initialize(String branch) throws Exception {
@@ -1039,6 +1046,8 @@ class ProjectVersionConventionPluginFunctionalTest {
         assertTrue(before.equals(after), "Fixture file contents changed");
     }
 
+    // The Groovy DSL fixtures use TestKit's invoking Gradle and its bundled Groovy.
+    // Repository validation uses the Gradle 9.7.1 wrapper.
     private GradleRunner versionRunner(String task, String... properties) {
         var arguments = new ArrayList<>(List.of(task, "--offline", "--quiet"));
         arguments.addAll(List.of(properties));

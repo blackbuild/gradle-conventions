@@ -27,13 +27,14 @@ final class VersionHistory {
 
     private final NavigableMap<Integer, Events> events = new TreeMap<>();
     private final int tip;
-    private final Map<String, GitTag> localTags = new HashMap<>();
+    private final List<GitTag> localTags;
     private final String head;
     private final String exactRelease;
 
     VersionHistory(List<String> firstParents, List<GitTag> tags) {
         tip = firstParents.size() - 1;
         head = firstParents.get(0);
+        localTags = tags;
         Map<String, Integer> positions = new HashMap<>();
         for (int i = 0; i <= tip; i++) {
             positions.put(firstParents.get(i), tip - i);
@@ -43,7 +44,6 @@ final class VersionHistory {
             .mapToInt(tag -> positions.getOrDefault(tag.commit(), -1))
             .findFirst().orElse(-1);
         for (GitTag tag : tags) {
-            localTags.put(tag.name(), tag);
             Integer position = positions.get(tag.commit());
             if (position == null) {
                 continue;
@@ -123,8 +123,8 @@ final class VersionHistory {
         };
     }
 
-    String releaseProposal(String line, String request, boolean requireRc) {
-        State state = branchState(line, true, true);
+    ReleaseProposal releaseProposal(String line, String request) {
+        State state = branchState(line, true, FinalAtHead.KEEP_CORE);
         String proposal = switch (request) {
             case "final" -> state.core().toString();
             case "milestone" -> qualityVersion(state, Stage.MILESTONE, request);
@@ -134,22 +134,26 @@ final class VersionHistory {
         };
 
         String proposedTag = "v" + proposal;
-        if (localTags.containsKey(proposedTag)) {
+        if (localTag(proposedTag) != null) {
             throw new GradleException("Local tag '" + proposedTag + "' already exists for the proposed version.");
         }
-        if (requireRc) {
-            if (state.stage() != Stage.CANDIDATE) {
-                throw new GradleException("Final release on '" + line + "' requires the active candidate stage "
-                    + "and its annotated RC tag at HEAD.");
-            }
-            String expectedTag = "v" + qualityVersion(state);
-            GitTag evidence = localTags.get(expectedTag);
-            if (evidence == null || !evidence.annotated() || !head.equals(evidence.commit())) {
-                throw new GradleException("Final release on '" + line + "' requires annotated tag '" + expectedTag
-                    + "' pointing to HEAD.");
-            }
+        return new ReleaseProposal(proposal, request.equals("final") ? missingRcEvidence(line, state) : null);
+    }
+
+    private String missingRcEvidence(String line, State state) {
+        if (state.stage() != Stage.CANDIDATE) {
+            return "Final release on '" + line + "' requires the active candidate stage and its annotated RC tag at HEAD.";
         }
-        return proposal;
+        String expectedTag = "v" + qualityVersion(state);
+        GitTag evidence = localTag(expectedTag);
+        if (evidence == null || !evidence.annotated() || !head.equals(evidence.commit())) {
+            return "Final release on '" + line + "' requires annotated tag '" + expectedTag + "' pointing to HEAD.";
+        }
+        return null;
+    }
+
+    private GitTag localTag(String name) {
+        return localTags.stream().filter(tag -> tag.name().equals(name)).findFirst().orElse(null);
     }
 
     private String qualityVersion(State state, Stage expected, String request) {
@@ -203,10 +207,10 @@ final class VersionHistory {
     }
 
     private State branchState(String line, boolean requireAnchor) {
-        return branchState(line, requireAnchor, false);
+        return branchState(line, requireAnchor, FinalAtHead.ADVANCE_CORE);
     }
 
-    private State branchState(String line, boolean requireAnchor, boolean proposingRelease) {
+    private State branchState(String line, boolean requireAnchor, FinalAtHead finalAtHead) {
         boolean main = line.equals("main");
         State state = INITIAL;
         boolean ownLine = main;
@@ -220,7 +224,8 @@ final class VersionHistory {
 
             // Inherited commits use the main lifecycle until the matching handoff.
             ownLine |= matchingLine && event.establishesLine();
-            state = advanceLine(state, position, event, ownLine && !main, proposingRelease && position == tip);
+            boolean keepFinalCore = position == tip && finalAtHead == FinalAtHead.KEEP_CORE;
+            state = advanceLine(state, position, event, ownLine && !main, keepFinalCore);
         }
         if (requireAnchor && !ownLine) {
             throw new GradleException("Release line '" + line + "' has no matching cut anchor or final tag on its first-parent history.");
@@ -228,14 +233,14 @@ final class VersionHistory {
         return state;
     }
 
-    private State advanceLine(State state, int position, Events event, boolean maintenance, boolean proposingRelease) {
+    private State advanceLine(State state, int position, Events event, boolean maintenance, boolean keepFinalCore) {
         for (VersionTag anchor : event.orderedAnchors()) {
             state = transition(state, anchor, position, !maintenance);
         }
         VersionTag finalTag = event.tags.get(Kind.FINAL);
         if (finalTag != null && (maintenance || !event.tags.containsKey(Kind.CUT))) {
             validateFinalCore(state, finalTag);
-            if (proposingRelease) {
+            if (keepFinalCore) {
                 // A final at HEAD closes this core. Its successor is proposed from a descendant.
                 return finalTag.core().equals(state.core()) ? state
                     : new State(finalTag.core(), Stage.DEV, position);
@@ -320,6 +325,10 @@ final class VersionHistory {
     }
 
     record GitTag(String name, String commit, boolean annotated) {}
+
+    record ReleaseProposal(String version, String missingRcEvidence) {}
+
+    private enum FinalAtHead { KEEP_CORE, ADVANCE_CORE }
 
     private enum Stage { DEV, MILESTONE, CANDIDATE }
 
