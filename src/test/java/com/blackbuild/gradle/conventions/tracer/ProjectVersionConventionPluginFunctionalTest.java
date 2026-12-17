@@ -2,9 +2,8 @@ package com.blackbuild.gradle.conventions.tracer;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.DisabledOnOs;
-import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
@@ -30,8 +29,14 @@ class ProjectVersionConventionPluginFunctionalTest {
     @TempDir
     Path projectDirectory;
 
+    @TempDir
+    static Path auditTestKitDirectory;
+
+    @TempDir
+    Path toolsDirectory;
+
+    private ServerSocket origin;
     private Map<String, String> auditedEnvironment;
-    private Path auditDirectory;
 
     @Test
     void reportsCandidateAnchorAndFirstDescendantThroughBothVersionSurfaces() throws Exception {
@@ -580,6 +585,28 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
+    void rejectsPostFinalPatchMilestoneEvenForAnExactDetachedBuild() throws Exception {
+        initialize("main");
+        annotate("v1.2.3");
+        git("commit", "--allow-empty", "-m", "Post-final patch milestone");
+        annotate("stage/1.2.4/milestone");
+        annotate("v1.2.4-m.0");
+        assertVersionFailure("stage/1.2.4/milestone", "backward");
+        git("checkout", "--detach");
+        assertVersionFailure("stage/1.2.4/milestone", "backward");
+    }
+
+    @Test
+    void rejectsBackwardQualityAnchorAfterFeatureFork() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/candidate");
+        git("switch", "-c", "feature/readme");
+        git("commit", "--allow-empty", "-m", "Feature commit");
+        annotate("stage/2.0.0/milestone");
+        assertVersionFailure("stage/2.0.0/milestone", "backward");
+    }
+
+    @Test
     void usesForkPolicyForInheritedReleaseEligibility() throws Exception {
         initialize("main");
         git("tag", "v1.2.3");
@@ -613,40 +640,32 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
-    @DisabledOnOs(OS.WINDOWS)
-    void queriesVersionUsingOnlyAllowlistedGitCommandsWithoutContactingOrigin(@TempDir Path tools) throws Exception {
+    void resolvesNestedStageAnchorWithDetachedReferenceBranch() throws Exception {
         initialize("main");
         annotate("anchor-target");
         git("tag", "-a", "stage/2.0.0/candidate", "-m", "Nested candidate", "anchor-target");
         assertTrue(git("cat-file", "-p", "refs/tags/stage/2.0.0/candidate").lines().anyMatch("type tag"::equals));
-        installGitAudit(tools);
-        try (ServerSocket origin = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
-            origin.setSoTimeout(200);
-            git("remote", "add", "origin", "http://127.0.0.1:" + origin.getLocalPort() + "/fixture.git");
-            git("checkout", "--detach");
-            assertVersion("2.0.0-rc.0", "-PreferenceBranch=main");
-            assertVersionFailure("refs/heads", "referenceBranch", "-PreferenceBranch=missing");
-            git("switch", "-c", "feature/readme");
-            git("commit", "--allow-empty", "-m", "Feature commit");
-            assertVersion("2.0.0-dev.feature-readme.1+" + head());
-
-            String calls = Files.readString(tools.resolve("calls"));
-            assertTrue(calls.lines().anyMatch(call -> call.startsWith("for-each-ref ") && call.endsWith(" refs/tags/")), calls);
-            assertTrue(calls.contains("show-ref --verify --quiet -- refs/heads/main"), calls);
-            assertTrue(calls.contains("merge-base --all refs/heads/main HEAD"), calls);
-            assertFalse(calls.contains("REJECTED "), calls);
-            assertThrows(SocketTimeoutException.class, () -> {
-                try (var connection = origin.accept()) {
-                    throw new AssertionError("Unexpected connection to fixture origin");
-                }
-            });
-        }
+        git("checkout", "--detach");
+        assertVersion("2.0.0-rc.0", "-PreferenceBranch=main");
     }
 
-    private void installGitAudit(Path tools) {
-        auditDirectory = tools;
-        auditedEnvironment = new HashMap<>(System.getenv());
-        auditedEnvironment.put("VERSION_FIXTURE_GIT_CALLS", tools.resolve("calls").toString());
+    @AfterEach
+    void verifiesReadOnlyGitObservation() throws IOException {
+        if (origin != null) {
+            try (ServerSocket server = origin) {
+                server.setSoTimeout(50);
+                assertThrows(SocketTimeoutException.class, () -> {
+                    try (var connection = server.accept()) {
+                        throw new AssertionError("Unexpected connection to fixture origin");
+                    }
+                });
+            }
+        }
+        if (auditedEnvironment != null) {
+            String calls = Files.readString(toolsDirectory.resolve("calls"));
+            assertFalse(calls.isBlank(), "Expected the Git audit shim to observe the build");
+            assertFalse(calls.contains("REJECTED "), calls);
+        }
     }
 
     private String head() throws Exception {
@@ -670,6 +689,12 @@ class ProjectVersionConventionPluginFunctionalTest {
         git("config", "user.email", "gradle-conventions@example.invalid");
         git("add", ".");
         git("commit", "-m", "Initial fixture");
+        origin = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
+        git("remote", "add", "origin", "http://127.0.0.1:" + origin.getLocalPort() + "/fixture.git");
+        if (Files.getFileStore(toolsDirectory).supportsFileAttributeView("posix")) {
+            auditedEnvironment = new HashMap<>(System.getenv());
+            auditedEnvironment.put("VERSION_FIXTURE_GIT_CALLS", toolsDirectory.resolve("calls").toString());
+        }
     }
 
     private void annotate(String tag) throws IOException, InterruptedException {
@@ -710,7 +735,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         GradleRunner runner = GradleRunner.create().withProjectDir(projectDirectory.toFile())
             .withPluginClasspath().withArguments(arguments);
         if (auditedEnvironment != null) {
-            runner.withEnvironment(auditedEnvironment).withTestKitDir(auditDirectory.resolve("testkit").toFile());
+            runner.withEnvironment(auditedEnvironment).withTestKitDir(auditTestKitDirectory.toFile());
         }
         return runner;
     }

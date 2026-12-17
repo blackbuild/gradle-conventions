@@ -85,11 +85,11 @@ final class VersionHistory {
         if (atHead == null) {
             return null;
         }
-        return EXACT_PRECEDENCE.stream().map(atHead.releases::get).filter(Objects::nonNull)
+        return EXACT_PRECEDENCE.stream().map(atHead.tags::get).filter(Objects::nonNull)
             .filter(VersionTag::annotated).map(tag -> tag.name().substring(1)).findFirst().orElse(null);
     }
 
-    private void validateBranchIndependentTransitions() {
+    void validateBranchIndependentTransitions() {
         State state = INITIAL;
         for (var entry : events.entrySet()) {
             int position = entry.getKey();
@@ -98,11 +98,11 @@ final class VersionHistory {
                 // A cut may keep its core on maintenance. Take that lower bound without guessing ownership.
                 state = transition(state, anchor, position, false);
             }
-            VersionTag finalTag = event.releases.get(Kind.FINAL);
+            VersionTag finalTag = event.tags.get(Kind.FINAL);
             if (finalTag != null) {
                 validateFinalCore(state, finalTag);
-                // Next patch is the lower bound. Implicit quality depends on the branch.
-                state = new State(finalTag.core().next(true), Stage.DEV, position);
+                // Only maintenance can reach the lower bound, where it starts in candidate.
+                state = new State(finalTag.core().next(true), Stage.CANDIDATE, position);
             }
         }
     }
@@ -130,8 +130,8 @@ final class VersionHistory {
 
             // Before the maintenance line starts, inherited commits use the main lifecycle.
             ownLine |= matchingLine;
-            VersionTag finalTag = event.releases.get(Kind.FINAL);
-            if (finalTag != null && (maintenance || !event.anchors.containsKey(Kind.CUT))) {
+            VersionTag finalTag = event.tags.get(Kind.FINAL);
+            if (finalTag != null && (maintenance || !event.tags.containsKey(Kind.CUT))) {
                 validateFinalCore(state, finalTag);
                 state = new State(finalTag.core().next(maintenance),
                     maintenance ? Stage.CANDIDATE : Stage.DEV, position);
@@ -258,15 +258,14 @@ final class VersionHistory {
 
     private static final class Events {
         private VersionTag first;
-        private final Map<Kind, VersionTag> anchors = new EnumMap<>(Kind.class);
-        private final Map<Kind, VersionTag> releases = new EnumMap<>(Kind.class);
+        private final Map<Kind, VersionTag> tags = new EnumMap<>(Kind.class);
 
         Core core() {
             return first.core();
         }
 
         List<VersionTag> orderedAnchors() {
-            return ANCHOR_ORDER.stream().map(anchors::get).filter(Objects::nonNull).toList();
+            return ANCHOR_ORDER.stream().map(tags::get).filter(Objects::nonNull).toList();
         }
 
         void add(VersionTag tag) {
@@ -275,13 +274,9 @@ final class VersionHistory {
             } else if (!core().equals(tag.core())) {
                 throw invalid(tag.name(), "conflicts with tag '" + first.name() + "' for a different core on the same commit");
             }
-            if (ANCHOR_ORDER.contains(tag.kind())) {
-                anchors.put(tag.kind(), tag);
-            } else {
-                VersionTag previous = releases.putIfAbsent(tag.kind(), tag);
-                if (previous != null) {
-                    throw invalid(tag.name(), "conflicts with tag '" + previous.name() + "' for the same release stage");
-                }
+            VersionTag previous = tags.putIfAbsent(tag.kind(), tag);
+            if (previous != null) {
+                throw invalid(tag.name(), "conflicts with tag '" + previous.name() + "' for the same release stage");
             }
         }
     }

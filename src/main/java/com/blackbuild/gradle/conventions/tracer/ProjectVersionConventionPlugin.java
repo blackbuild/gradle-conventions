@@ -53,6 +53,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         } else if (tagged) {
             version = history.buildVersion(null, head);
         } else {
+            history.validateBranchIndependentTransitions();
             version = featureVersion(project, branch, head, path, tags);
         }
 
