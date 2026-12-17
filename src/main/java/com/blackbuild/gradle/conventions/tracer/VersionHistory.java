@@ -1,0 +1,257 @@
+package com.blackbuild.gradle.conventions.tracer;
+
+import org.gradle.api.GradleException;
+
+import java.math.BigInteger;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Interprets protected refs on one evaluated first-parent path. */
+final class VersionHistory {
+    private static final String NUMBER = "(0|[1-9][0-9]*)";
+    private static final String CORE = NUMBER + "\\." + NUMBER + "\\." + NUMBER;
+    private static final Pattern RELEASE = Pattern.compile("v" + CORE + "(?:-(m|rc)\\." + NUMBER + ")?");
+    private static final Pattern ANCHOR = Pattern.compile("stage/" + CORE + "/(bump|milestone|candidate|cut)");
+    private static final String POLICY = "version-policy/1";
+
+    private final Map<Integer, Events> events = new HashMap<>();
+    private final int tip;
+
+    VersionHistory(List<String> firstParents, List<GitTag> tags) {
+        tip = firstParents.size() - 1;
+        Map<String, Integer> positions = new HashMap<>();
+        for (int i = 0; i <= tip; i++) {
+            positions.put(firstParents.get(i), tip - i);
+        }
+        int cutover = tags.stream()
+            .filter(tag -> tag.name().equals(POLICY))
+            .mapToInt(tag -> positions.getOrDefault(tag.commit(), -1))
+            .findFirst().orElse(-1);
+        for (GitTag tag : tags) {
+            Integer position = positions.get(tag.commit());
+            if (position == null) {
+                continue;
+            }
+            VersionTag version = parse(tag, position < cutover);
+            if (version != null) {
+                events.computeIfAbsent(position, ignored -> new Events()).add(version);
+            }
+        }
+    }
+
+    static boolean reserved(String name) {
+        return name.startsWith("stage/") || name.startsWith("version-policy/")
+            || (name.length() >= 2 && name.charAt(0) == 'v' && name.charAt(1) >= '0' && name.charAt(1) <= '9');
+    }
+
+    String buildVersion(String branch, String head) {
+        String exact = exactVersion();
+        if (branch == null) {
+            if (exact != null) {
+                return exact;
+            }
+            throw new GradleException("Cannot calculate project version from a detached HEAD. "
+                + "Set referenceBranch to a local branch whose first-parent history contains HEAD.");
+        }
+        State state = branchState(branch);
+        if (exact != null) {
+            return exact;
+        }
+        int distance = tip - state.anchor();
+        return switch (state.stage()) {
+            case DEV -> state.core() + "-dev." + distance + "+" + head;
+            case MILESTONE -> state.core() + "-m." + distance;
+            case CANDIDATE -> state.core() + "-rc." + distance;
+        };
+    }
+
+    String exactVersion() {
+        Events atHead = events.get(tip);
+        if (atHead == null) {
+            return null;
+        }
+        return atHead.releases.values().stream().filter(VersionTag::annotated)
+            .max(Comparator.comparing(VersionTag::kind)).map(tag -> tag.name().substring(1)).orElse(null);
+    }
+
+    String inheritedCore(String line) {
+        return branchState(line).core().toString();
+    }
+
+    private State branchState(String line) {
+        boolean main = line.equals("main");
+        State state = new State(new Core(BigInteger.ZERO, BigInteger.ONE, BigInteger.ZERO), Stage.DEV, -1);
+        boolean ownLine = main;
+        for (int position = 0; position <= tip; position++) {
+            Events event = events.get(position);
+            if (event == null) {
+                continue;
+            }
+            boolean matchingLine = main || line.equals(event.core().line());
+            if (ownLine && !matchingLine) {
+                throw invalid(event.first.name(), "does not match release line '" + line + "'");
+            }
+            if (!matchingLine && position == tip) {
+                throw invalid(event.first.name(), "does not match release line '" + line + "'");
+            }
+
+            for (VersionTag anchor : event.anchors.values()) {
+                state = transition(state, anchor, position, matchingLine && !main);
+            }
+
+            // Before the maintenance line starts, inherited commits use the main lifecycle.
+            ownLine |= matchingLine;
+            VersionTag finalTag = event.releases.get(Kind.FINAL);
+            boolean maintenance = matchingLine && !main;
+            if (finalTag != null && (maintenance || !event.anchors.containsKey(Kind.CUT))) {
+                if (finalTag.core().compareTo(state.core()) < 0) {
+                    throw invalid(finalTag.name(), "moves the active core backward from " + state.core());
+                }
+                state = new State(finalTag.core().next(maintenance),
+                    maintenance ? Stage.CANDIDATE : Stage.DEV, position);
+            }
+        }
+        if (!ownLine) {
+            throw new GradleException("Release line '" + line + "' has no matching version anchor or release tag.");
+        }
+        return state;
+    }
+
+    private State transition(State state, VersionTag tag, int position, boolean maintenance) {
+        int comparison = tag.core().compareTo(state.core());
+        if (comparison < 0 || (tag.kind() == Kind.BUMP && comparison == 0)) {
+            throw invalid(tag.name(), "must not move the active core backward or bump to the same core (" + state.core() + ")");
+        }
+        return switch (tag.kind()) {
+            case BUMP -> new State(tag.core(), Stage.DEV, position);
+            case MILESTONE -> {
+                if (comparison == 0 && state.stage() == Stage.CANDIDATE) {
+                    throw invalid(tag.name(), "moves the quality stage backward from candidate");
+                }
+                yield new State(tag.core(), Stage.MILESTONE, position);
+            }
+            case CANDIDATE -> new State(tag.core(), Stage.CANDIDATE, position);
+            case CUT -> {
+                if (!maintenance) {
+                    yield new State(tag.core().next(false), Stage.DEV, position);
+                }
+                if (comparison == 0 && state.stage() == Stage.CANDIDATE) {
+                    yield state;
+                }
+                yield new State(tag.core(), Stage.CANDIDATE, position);
+            }
+            default -> throw new IllegalStateException("Expected a stage anchor");
+        };
+    }
+
+    private static VersionTag parse(GitTag tag, boolean historical) {
+        String name = tag.name();
+        if (name.equals(POLICY)) {
+            requireAnnotation(tag);
+            return null;
+        }
+        Matcher anchor = ANCHOR.matcher(name);
+        if (anchor.matches()) {
+            requireAnnotation(tag);
+            Kind kind = switch (anchor.group(4)) {
+                case "bump" -> Kind.BUMP;
+                case "milestone" -> Kind.MILESTONE;
+                case "candidate" -> Kind.CANDIDATE;
+                case "cut" -> Kind.CUT;
+                default -> throw new IllegalStateException("Unexpected stage");
+            };
+            return new VersionTag(name, Core.parse(anchor), kind, true);
+        }
+        Matcher release = RELEASE.matcher(name);
+        if (release.matches()) {
+            if (!historical) {
+                requireAnnotation(tag);
+            }
+            String stage = release.group(4);
+            Kind kind = stage == null ? Kind.FINAL : stage.equals("rc") ? Kind.RELEASE_CANDIDATE : Kind.RELEASE_MILESTONE;
+            return new VersionTag(name, Core.parse(release), kind, tag.annotated());
+        }
+        throw invalid(name, "malformed name in a reserved version namespace");
+    }
+
+    private static void requireAnnotation(GitTag tag) {
+        if (!tag.annotated()) {
+            throw invalid(tag.name(), "must be annotated");
+        }
+    }
+
+    private static GradleException invalid(String name, String rule) {
+        return new GradleException("Tag '" + name + "' " + rule + ".");
+    }
+
+    record GitTag(String name, String commit, boolean annotated) {}
+
+    private enum Stage { DEV, MILESTONE, CANDIDATE }
+
+    private enum Kind { BUMP, MILESTONE, CANDIDATE, CUT, RELEASE_MILESTONE, RELEASE_CANDIDATE, FINAL }
+
+    private record VersionTag(String name, Core core, Kind kind, boolean annotated) {}
+
+    private record State(Core core, Stage stage, int anchor) {}
+
+    private record Core(BigInteger major, BigInteger minor, BigInteger patch) implements Comparable<Core> {
+        static Core parse(Matcher matcher) {
+            return new Core(new BigInteger(matcher.group(1)), new BigInteger(matcher.group(2)), new BigInteger(matcher.group(3)));
+        }
+
+        @Override
+        public int compareTo(Core other) {
+            int byMajor = major.compareTo(other.major);
+            if (byMajor != 0) {
+                return byMajor;
+            }
+            int byMinor = minor.compareTo(other.minor);
+            return byMinor != 0 ? byMinor : patch.compareTo(other.patch);
+        }
+
+        Core next(boolean maintenance) {
+            return maintenance ? new Core(major, minor, patch.add(BigInteger.ONE))
+                : new Core(major, minor.add(BigInteger.ONE), BigInteger.ZERO);
+        }
+
+        String line() {
+            return "release/" + major + "." + minor + ".x";
+        }
+
+        @Override
+        public String toString() {
+            return major + "." + minor + "." + patch;
+        }
+    }
+
+    private static final class Events {
+        private VersionTag first;
+        private final Map<Kind, VersionTag> anchors = new EnumMap<>(Kind.class);
+        private final Map<Kind, VersionTag> releases = new EnumMap<>(Kind.class);
+
+        Core core() {
+            return first.core();
+        }
+
+        void add(VersionTag tag) {
+            if (first == null) {
+                first = tag;
+            } else if (!core().equals(tag.core())) {
+                throw invalid(tag.name(), "conflicts with tag '" + first.name() + "' for a different core on the same commit");
+            }
+            if (tag.kind().compareTo(Kind.CUT) <= 0) {
+                anchors.put(tag.kind(), tag);
+            } else {
+                VersionTag previous = releases.putIfAbsent(tag.kind(), tag);
+                if (previous != null) {
+                    throw invalid(tag.name(), "conflicts with tag '" + previous.name() + "' for the same release stage");
+                }
+            }
+        }
+    }
+}

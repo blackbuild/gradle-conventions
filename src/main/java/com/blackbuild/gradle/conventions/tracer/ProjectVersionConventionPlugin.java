@@ -10,12 +10,10 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class ProjectVersionConventionPlugin implements Plugin<Project> {
 
-    private static final Pattern FINAL_TAG = Pattern.compile("^v(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$");
     private static final Pattern RELEASE_BRANCH = Pattern.compile("^release/(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.x$");
 
     @Override
@@ -44,38 +42,72 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         }
         String head = headCheck.getStandardOutput().getAsText().get().trim().toLowerCase(Locale.ROOT);
 
-        String branch = currentBranch(project);
+        List<String> path = gitLines(project, "rev-list", "--first-parent", "HEAD");
+        List<VersionHistory.GitTag> tags = observeTags(project);
+        VersionHistory history = new VersionHistory(path, tags);
+        String exact = history.exactVersion();
+        String branch = checkoutBranch(project, head, exact != null);
         String version;
-        if (branch.equals("main") || RELEASE_BRANCH.matcher(branch).matches()) {
-            version = lineVersion(project, branch, head);
+        if (branch == null || isLine(branch)) {
+            version = history.buildVersion(branch, head);
         } else {
-            version = featureVersion(project, branch, head);
+            version = exact == null ? featureVersion(project, branch, head, path, tags) : exact;
         }
 
         project.allprojects(candidate -> candidate.setVersion(version));
+        project.getTasks().register("printVersion", task -> task.doLast(ignored -> System.out.println(version)));
     }
 
-    private String lineVersion(Project project, String line, String head) {
-        String nearestFinalTagOrHead = nearestFinalTagOrCommit(project, "HEAD");
-        String versionCore = versionCore(line, nearestFinalTagOrHead);
-        String distance = FINAL_TAG.matcher(nearestFinalTagOrHead).matches()
-            ? git(project, "rev-list", "--first-parent", "--count", nearestFinalTagOrHead + "..HEAD")
-            : git(project, "rev-list", "--first-parent", "--count", "HEAD");
-        return versionCore + "-dev." + distance + "+" + head;
+    private boolean isLine(String branch) {
+        return branch.equals("main") || RELEASE_BRANCH.matcher(branch).matches();
     }
 
-    private String featureVersion(Project project, String branch, String head) {
+    private List<VersionHistory.GitTag> observeTags(Project project) {
+        List<VersionHistory.GitTag> tags = new ArrayList<>();
+        for (String ref : gitLines(project, "for-each-ref",
+            "--format=%(refname)%09%(objecttype)%09%(objectname)%09%(*objecttype)%09%(*objectname)", "refs/tags/")) {
+            String[] fields = ref.split("\t", -1);
+            String name = fields[0].substring("refs/tags/".length());
+            if (!VersionHistory.reserved(name)) {
+                continue;
+            }
+
+            boolean annotated = fields[1].equals("tag");
+            String commit = fields[1].equals("commit") ? fields[2] : null;
+            if (annotated && fields[3].equals("commit")) {
+                commit = fields[4];
+            } else if (annotated && fields[3].equals("tag")) {
+                ExecOutput peeled = tryGit(project, "rev-parse", "--verify", fields[0] + "^{commit}");
+                if (peeled.getResult().get().getExitValue() == 0) {
+                    commit = peeled.getStandardOutput().getAsText().get().trim();
+                }
+            }
+            if (commit == null && name.equals("version-policy/1")) {
+                throw new GradleException("Tag '" + name + "' must peel to a commit.");
+            }
+            if (commit != null) {
+                tags.add(new VersionHistory.GitTag(name, commit, annotated));
+            }
+        }
+        return tags;
+    }
+
+    private String featureVersion(Project project, String branch, String head, List<String> firstParentPath,
+                                  List<VersionHistory.GitTag> tags) {
         String normalizedBranch = normalizeBranch(branch);
-        List<String> firstParentPath = gitLines(project, "rev-list", "--first-parent", "HEAD");
         List<ForkPoint> candidates = new ArrayList<>();
 
-        for (String line : gitLines(
+        for (String ref : gitLines(
             project,
             "for-each-ref",
-            "--format=%(refname:short)",
+            "--format=%(refname)",
             "refs/heads/main",
             "refs/heads/release/"
         )) {
+            String line = ref.substring("refs/heads/".length());
+            if (!isLine(line)) {
+                continue;
+            }
             for (String mergeBase : mergeBases(project, line)) {
                 int distance = firstParentPath.indexOf(mergeBase);
                 if (distance >= 0) {
@@ -97,57 +129,9 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
                 "Branch '" + branch + "' has multiple equally near local main or release line fork points."
             );
         }
-        String nearestFinalTagOrCommit = nearestFinalTagOrCommit(project, forkPoint.commit());
-        return versionCore(forkPoint.line(), nearestFinalTagOrCommit)
-            + "-dev."
-            + normalizedBranch
-            + "."
-            + forkPoint.distance()
-            + "+"
-            + head;
-    }
-
-    private String versionCore(String line, String nearestFinalTagOrHead) {
-        Matcher finalTag = FINAL_TAG.matcher(nearestFinalTagOrHead);
-        if (!finalTag.matches()) {
-            if (!line.equals("main")) {
-                throw new GradleException("Release line '" + line + "' has no canonical final tag at its fork point.");
-            }
-            return "0.1.0";
-        }
-
-        if (line.equals("main")) {
-            return finalTag.group(1) + "." + (Integer.parseInt(finalTag.group(2)) + 1) + ".0";
-        }
-
-        Matcher releaseBranch = RELEASE_BRANCH.matcher(line);
-        if (!releaseBranch.matches()
-            || !releaseBranch.group(1).equals(finalTag.group(1))
-            || !releaseBranch.group(2).equals(finalTag.group(2))) {
-            throw new GradleException(
-                "Release line '" + line + "' does not match final tag '" + nearestFinalTagOrHead + "' at its fork point."
-            );
-        }
-        return finalTag.group(1) + "." + finalTag.group(2) + "." + (Integer.parseInt(finalTag.group(3)) + 1);
-    }
-
-    private String nearestFinalTagOrCommit(Project project, String start) {
-        List<String> firstParentPath = gitLines(project, "rev-list", "--first-parent", start);
-        String nearest = start;
-        int nearestDistance = Integer.MAX_VALUE;
-
-        for (String tag : gitLines(project, "tag", "--list")) {
-            if (!FINAL_TAG.matcher(tag).matches()) {
-                continue;
-            }
-            String tagCommit = git(project, "rev-list", "--max-count=1", tag);
-            int distance = firstParentPath.indexOf(tagCommit);
-            if (distance >= 0 && distance < nearestDistance) {
-                nearest = tag;
-                nearestDistance = distance;
-            }
-        }
-        return nearest;
+        List<String> forkHistory = firstParentPath.subList(forkPoint.distance(), firstParentPath.size());
+        return new VersionHistory(forkHistory, tags).inheritedCore(forkPoint.line())
+            + "-dev." + normalizedBranch + "." + forkPoint.distance() + "+" + head;
     }
 
     private String normalizeBranch(String branch) {
@@ -165,19 +149,35 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         return output.isEmpty() ? List.of() : output.lines().toList();
     }
 
-    private String currentBranch(Project project) {
-        ExecOutput output = tryGit(project, "symbolic-ref", "--short", "HEAD");
-        if (output.getResult().get().getExitValue() != 0) {
-            throw new GradleException(
-                "Cannot calculate project version from a detached HEAD. "
-                    + "Check out a named branch before running Gradle."
-            );
+    private String checkoutBranch(Project project, String head, boolean exact) {
+        String reference = project.getProviders().gradleProperty("referenceBranch").getOrNull();
+        ExecOutput output = tryGit(project, "symbolic-ref", "--quiet", "HEAD");
+        int status = output.getResult().get().getExitValue();
+        if (status == 0) {
+            String branch = output.getStandardOutput().getAsText().get().trim().substring("refs/heads/".length());
+            if (reference != null && !reference.equals(branch)) {
+                throw new GradleException("referenceBranch '" + reference + "' conflicts with checked-out branch '" + branch + "'.");
+            }
+            return branch;
         }
-        return output.getStandardOutput().getAsText().get().trim();
+        if (status != 1) {
+            throw new GradleException("Git symbolic-ref failed while determining the checkout branch.");
+        }
+        if (reference == null || exact) {
+            return null;
+        }
+        String ref = "refs/heads/" + reference;
+        if (tryGit(project, "show-ref", "--verify", "--quiet", "--", ref).getResult().get().getExitValue() != 0) {
+            throw new GradleException("referenceBranch must name an existing local branch under refs/heads/: '" + reference + "'.");
+        }
+        if (!gitLines(project, "rev-list", "--first-parent", ref, "--").contains(head)) {
+            throw new GradleException("HEAD is not on the first-parent history of referenceBranch '" + reference + "'.");
+        }
+        return reference;
     }
 
     private List<String> mergeBases(Project project, String line) {
-        ExecOutput output = tryGit(project, "merge-base", "--all", line, "HEAD");
+        ExecOutput output = tryGit(project, "merge-base", "--all", "refs/heads/" + line, "HEAD");
         int exitCode = output.getResult().get().getExitValue();
         String standardOutput = output.getStandardOutput().getAsText().get().trim();
         if (exitCode == 1 && standardOutput.isEmpty()) {
@@ -196,6 +196,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
 
         return project.getProviders().exec(spec -> {
             spec.setWorkingDir(project.getRootDir());
+            spec.environment("GIT_NO_LAZY_FETCH", "1");
             spec.commandLine(commandLine);
             spec.setIgnoreExitValue(true);
         });
@@ -203,7 +204,9 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
 
     private String git(Project project, String... arguments) {
         ExecOutput output = tryGit(project, arguments);
-        output.getResult().get().assertNormalExitValue();
+        if (output.getResult().get().getExitValue() != 0) {
+            throw new GradleException("Git " + arguments[0] + " failed while reading version history.");
+        }
         return output.getStandardOutput().getAsText().get().trim();
     }
 
