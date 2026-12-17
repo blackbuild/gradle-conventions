@@ -184,6 +184,21 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
+    void rejectsAFinalThatWouldIntroduceACompetingCoreAtTheCut() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/cut");
+        Files.writeString(projectDirectory.resolve("build.gradle"), "\nversionPolicy { requireMainRc = false }\n",
+            StandardOpenOption.APPEND);
+
+        assertPreflightFailure("Tag 'v2.1.0' conflicts with tag 'stage/2.0.0/cut' for a different core on the same commit");
+        git("branch", "release/2.0.x");
+        git("commit", "--allow-empty", "-m", "First main commit after cut");
+        assertProposal("2.1.0");
+        git("switch", "release/2.0.x");
+        assertProposal("2.0.0");
+    }
+
+    @Test
     void rejectsDevelopmentOnlyBranchesAndUnknownStageRequests() throws Exception {
         initialize("main");
         assertPreflightFailure("Use final, milestone, or candidate", "-Pversion.stage=preview");

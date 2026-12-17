@@ -137,6 +137,10 @@ final class VersionHistory {
         if (localTag(proposedTag) != null) {
             throw new GradleException("Local tag '" + proposedTag + "' already exists for the proposed version.");
         }
+        Events atHead = events.get(tip);
+        if (atHead != null) {
+            atHead.requireCompatibleCore(proposedTag, state.core());
+        }
         return new ReleaseProposal(proposal, request.equals("final") ? missingRcEvidence(line, state) : null);
     }
 
@@ -384,11 +388,16 @@ final class VersionHistory {
             return ANCHOR_ORDER.stream().map(tags::get).filter(Objects::nonNull).toList();
         }
 
+        void requireCompatibleCore(String name, Core proposedCore) {
+            if (first != null && !core().equals(proposedCore)) {
+                throw invalid(name, "conflicts with tag '" + first.name() + "' for a different core on the same commit");
+            }
+        }
+
         void add(VersionTag tag) {
+            requireCompatibleCore(tag.name(), tag.core());
             if (first == null) {
                 first = tag;
-            } else if (!core().equals(tag.core())) {
-                throw invalid(tag.name(), "conflicts with tag '" + first.name() + "' for a different core on the same commit");
             }
             VersionTag previous = tags.putIfAbsent(tag.kind(), tag);
             if (previous != null) {
