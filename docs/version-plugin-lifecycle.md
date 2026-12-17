@@ -104,7 +104,7 @@ reports `1.5.0-dev.1+SHA`.
 | --- | --- |
 | `project.version` and `printVersion` | One value for root and subprojects. `printVersion --quiet` prints that value on one stdout line. At an untagged candidate anchor, the build prints `rc.0`. |
 | `canRelease` | Defaults to `final`. `-Pversion.stage=milestone` or `candidate` checks the current release kind. On success, print the proposed metadata-free version on one line. Fail for ineligible stage or line, incorrect required RC evidence, or an existing local tag for the proposed identity, even when it points elsewhere. |
-| Root project extension | Two RC-before-final settings, one for `main` (default required) and one for maintenance lines (default optional). These settings affect `canRelease` only. |
+| Root project extension | Two RC-before-final settings, one for `main` (default required) and one for maintenance lines (default optional). These settings control local preflight. |
 
 `canRelease` evaluates the branch lifecycle independently of tag precedence for the build identity.
 A named checkout uses its checked-out branch. A detached checkout can supply a validated `referenceBranch`
@@ -145,11 +145,18 @@ scope has no dependency on a general exact-version override or a temporary produ
 
 ## Later final-build handoff
 
-The project-owned release entry point, provisionally `buildFinal`, requires a successful `canRelease` check
-and binds the returned final version to the source line and full commit SHA. A separate Gradle invocation can
-then set the validated final during configuration for the same commit and line. The final-build input and local
-consistency checks are separately admitted in VERSION-7. The public entry point and the Gradle invocation
-mechanism are repository wiring. The shared convention supplies only local calculation and validation.
+The project-owned release entry point, provisionally `buildFinal`, supplies the expected full commit SHA,
+named release line, and final version to `versionPolicy.buildFinal(commit, line, version)` during root project
+configuration. The adapter configures its RC policy first and calls this method before configuring consumers
+of the final version. The convention checks the live checkout and runs the same local final preflight used by
+`canRelease`. On success, the root and subprojects receive the preflight proposal, which `printVersion` also
+reports. An ordinary invocation continues to use the ordinary build identity.
+
+Final selection requires a named checkout of the expected main or maintenance line. A detached checkout
+with an annotated final tag uses ordinary version selection for rebuilds. The inputs describe the adapter's
+expectations. Each selection validates current Git facts and policy in the same invocation, so earlier
+`canRelease` output cannot substitute for missing or changed evidence. The task and the mechanism for
+supplying the three inputs belong to the adapter.
 
 The adapter owns clean-source and publication grants, artifact selection, remote and registry checks, and
 creation of the annotated final tag after successful publication. A preexisting tag is unnecessary for the
@@ -181,7 +188,7 @@ Only one Git ref has that name. The repository protects it against moves.
 | --- | --- |
 | VERSION-5 | Ordinary stage identity and stdout, same-commit promotion, pre-final cut viewed from both lines, post-final maintenance candidate distance, bump reset and monotonicity, first-parent distance and no reset from prerelease tags, the historical cutover fixture matrix and hard diagnostics. Cover detached rebuild with a local branch context, missing or incompatible refs, and conflicting tags. Assert milestone, RC, and final tag precedence in named and detached checkouts, plus the first untagged successor after a final. |
 | VERSION-6 | `canRelease` default and success stdout, the proposal table above, branch-specific RC defaults and overrides, exact RC type and target, and existing identity rejection. |
-| VERSION-7, separately admitted | Adapter preflight handoff and configuration-time final selection. Agree the exact input and fixture behavior for inconsistent source, version, or preflight evidence. |
+| VERSION-7 | Adapter-owned final build on main and maintenance, with uniform versions during configuration. Reject mismatched SHA, line, version or release kind, changed RC evidence, detached final selection, and a used final identity. Verify that a tagged detached rebuild still uses ordinary version selection. |
 
 Use ADR 0003's read-only and no-network assertions on new paths. Ref visibility, remote uniqueness, and
 qualification belong to adapter evidence during authorized adoption.

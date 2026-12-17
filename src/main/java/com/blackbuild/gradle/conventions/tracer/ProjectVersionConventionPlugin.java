@@ -5,6 +5,7 @@ import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
+import org.gradle.api.provider.Property;
 import org.gradle.process.ExecOutput;
 
 import java.util.ArrayList;
@@ -44,7 +45,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         }
         String head = headCheck.getStandardOutput().getAsText().get().trim().toLowerCase(Locale.ROOT);
 
-        List<String> path = gitLines(project, "rev-list", "--first-parent", "HEAD");
+        List<String> path = gitLines(project, "rev-list", "--first-parent", head);
         List<VersionHistory.GitTag> tags = observeTags(project);
         VersionHistory history = new VersionHistory(path, tags);
         boolean tagged = history.hasExactRelease();
@@ -59,10 +60,17 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         }
 
         project.allprojects(candidate -> candidate.setVersion(version));
-        project.getTasks().register("printVersion", task -> task.doLast(ignored -> System.out.println(version)));
+        Property<String> selectedVersion = project.getObjects().property(String.class).value(version);
+        project.getTasks().register("printVersion", task -> task.doLast(ignored -> System.out.println(selectedVersion.get())));
         VersionPolicy policy = project.getExtensions().create("versionPolicy", VersionPolicy.class);
         policy.getRequireMainRc().convention(true);
         policy.getRequireMaintenanceRc().convention(false);
+        policy.finalBuild = (commit, line, expectedVersion) -> {
+            String exact = selectFinal(project, policy, commit, line, expectedVersion);
+            selectedVersion.set(exact);
+            selectedVersion.finalizeValue();
+            project.allprojects(candidate -> candidate.setVersion(exact));
+        };
         project.getTasks().register("canRelease", task -> {
             task.setDescription("Prints the proposed version after checking local Git release prerequisites.");
             task.doLast(releaseCheck(project, history, branch, head, policy));
@@ -82,20 +90,55 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
                     + "' is development-only.");
             }
             String request = project.getProviders().gradleProperty("version.stage").getOrElse("final");
-            var requireRc = line.equals("main") ? policy.getRequireMainRc() : policy.getRequireMaintenanceRc();
+            var requireRc = rcPolicy(policy, line);
             var proposal = history.releaseProposal(line, request);
-            String version = proposal.version();
-            String missingRcEvidence = proposal.missingRcEvidence();
-            return ignored -> {
-                if (missingRcEvidence != null && requireRc.get()) {
-                    throw new GradleException(missingRcEvidence);
-                }
-                System.out.println(version);
-            };
+            return ignored -> System.out.println(proposal.checkedVersion(requireRc::get));
         } catch (GradleException failure) {
             String diagnostic = failure.getMessage();
             return ignored -> { throw new GradleException(diagnostic); };
         }
+    }
+
+    private String selectFinal(Project project, VersionPolicy policy, String commit, String line,
+                               String expectedVersion) {
+        try {
+            if (line == null || !isLine(line)) {
+                throw new GradleException("Supply the expected main or release/<major>.<minor>.x branch.");
+            }
+            String checkedOutLine = namedCheckout(project);
+            if (checkedOutLine == null) {
+                throw new GradleException("Check out the named release line for an initial final build. "
+                    + "For a detached rebuild, use the annotated final tag and ordinary version selection.");
+            }
+            validateReferenceBranch(project, checkedOutLine);
+            if (!line.equals(checkedOutLine)) {
+                throw new GradleException("Expected release line '" + line + "' does not match checked-out branch '"
+                    + checkedOutLine + "'. Check out the intended release line.");
+            }
+            String head = git(project, "rev-parse", "--verify", "HEAD");
+            if (!head.equals(commit)) {
+                throw new GradleException("Expected commit must match the full HEAD SHA " + head
+                    + ". Check out the intended commit and supply its full SHA.");
+            }
+            if (!project.getProviders().gradleProperty("version.stage").getOrElse("final").equals("final")) {
+                throw new GradleException("Final selection requires canRelease final. Remove version.stage or set it to final.");
+            }
+            var history = new VersionHistory(gitLines(project, "rev-list", "--first-parent", head), observeTags(project));
+            var requireRc = rcPolicy(policy, line);
+            String exact = history.releaseProposal(line, "final").checkedVersion(requireRc::get);
+            if (!exact.equals(expectedVersion)) {
+                throw new GradleException("Expected version must match current canRelease final proposal '" + exact
+                    + "'. Refresh the expected final version before building.");
+            }
+            requireRc.finalizeValue();
+            return exact;
+        } catch (GradleException failure) {
+            throw new GradleException("Cannot select final build version: " + failure.getMessage(), failure);
+        }
+    }
+
+    private Property<Boolean> rcPolicy(VersionPolicy policy, String line) {
+        return line.equals("main") ? policy.getRequireMainRc() : policy.getRequireMaintenanceRc();
     }
 
     private boolean isLine(String branch) {
@@ -188,19 +231,12 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
     }
 
     private String checkoutBranch(Project project, String head, boolean exact) {
-        String reference = project.getProviders().gradleProperty("referenceBranch").getOrNull();
-        ExecOutput output = tryGit(project, "symbolic-ref", "--quiet", "HEAD");
-        int status = output.getResult().get().getExitValue();
-        if (status == 0) {
-            String branch = output.getStandardOutput().getAsText().get().trim().substring("refs/heads/".length());
-            if (reference != null && !reference.equals(branch)) {
-                throw new GradleException("referenceBranch '" + reference + "' conflicts with checked-out branch '" + branch + "'.");
-            }
+        String branch = namedCheckout(project);
+        if (branch != null) {
+            validateReferenceBranch(project, branch);
             return branch;
         }
-        if (status != 1) {
-            throw new GradleException("Git symbolic-ref failed while determining the checkout branch.");
-        }
+        String reference = project.getProviders().gradleProperty("referenceBranch").getOrNull();
         if (reference == null || exact) {
             return null;
         }
@@ -212,6 +248,25 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             throw new GradleException("HEAD is not on the first-parent history of referenceBranch '" + reference + "'.");
         }
         return reference;
+    }
+
+    private String namedCheckout(Project project) {
+        ExecOutput output = tryGit(project, "symbolic-ref", "--quiet", "HEAD");
+        int status = output.getResult().get().getExitValue();
+        if (status == 0) {
+            return output.getStandardOutput().getAsText().get().trim().substring("refs/heads/".length());
+        }
+        if (status != 1) {
+            throw new GradleException("Git symbolic-ref failed while determining the checkout branch.");
+        }
+        return null;
+    }
+
+    private void validateReferenceBranch(Project project, String branch) {
+        String reference = project.getProviders().gradleProperty("referenceBranch").getOrNull();
+        if (reference != null && !reference.equals(branch)) {
+            throw new GradleException("referenceBranch '" + reference + "' conflicts with checked-out branch '" + branch + "'.");
+        }
     }
 
     private List<String> mergeBases(Project project, String line) {
