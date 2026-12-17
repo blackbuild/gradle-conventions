@@ -47,11 +47,18 @@ reader of current refs cannot detect a backdated tag or prove what an earlier ch
 - Development counts from repository start, the last final, or a later `bump`. Initial main development starts
   at `0.1.0-dev.1`. A main final ordinarily advances to the next minor and a maintenance final to the next patch.
   A completed final anchors the **next** cycle. Milestone and RC release tags leave stage distance unchanged.
+  An annotated milestone or RC tag must match the first-parent distance from the applicable anchor for
+  its own core and stage. This includes implicit maintenance candidate anchors from a cut or matching
+  final. A tag without an applicable anchor keeps its exact identity. At promotion, a milestone tag
+  uses the milestone anchor even if a candidate anchor controls the branch-derived version.
 - For the same core, quality stage progression is forward. `main` may skip milestone. Any supported stage
   anchor can start a strictly higher core from any stage. For example, `stage/2.0.0/candidate` selects
   `2.0.0-rc.0` at HEAD and `2.0.0-rc.1` on its first descendant.
   An explicit `bump` selects development at `2.0.0-dev.0+SHA` and restarts its distance. A maintenance bump is in scope only if it can reuse this rule with the declared
   major/minor check. Projects own policies on required stages. Alpha and beta remain future extensions.
+  Once a core enters candidate, a later candidate anchor for that core is invalid. This includes candidate
+  cycles started implicitly by a cut or matching final. An explicit candidate anchor can establish the
+  cycle before the cut or on the cut commit itself.
 - Multiple quality anchors for the same core can share a commit. Branch calculation selects the latest
   stage in stage order. A milestone-to-candidate promotion at HEAD changes the branch-derived version
   from `m.0` to `rc.0`. An eligible release tag at HEAD takes precedence for the build identity. A matching
@@ -66,8 +73,16 @@ reader of current refs cannot detect a backdated tag or prove what an earlier ch
   `1.5.0-dev.0+SHA` and `main` can no longer release the transferred core. Its first descendant starts at `dev.1`. The branch ref itself has no effect on
   main version calculation. Adapters enforce release authority, including for historical checkouts that cannot
   observe the cut on their first-parent history.
+- A maintenance branch needs a matching pre-final cut or final tag on its first-parent history before it can
+  produce a branch-derived version. A standalone milestone, candidate, or bump anchor does not establish
+  the line. An eligible exact release tag can still identify a tagged build without a matching handoff.
 - Feature and bug branches remain development-only with VERSION-4 lineage, normalized branch suffix, inherited
-  core at the uniquely resolved named-line fork, and distance from that fork. Quality requests require a main or compatible maintenance branch context.
+  core at the uniquely resolved named-line fork, and distance from that fork. Validate reserved tags on the
+  checkout's first-parent history. To qualify a historical release tag for the inherited core, the policy marker
+  must be visible on the first-parent prefix ending at the resolved fork. A marker after the fork can validate
+  feature-local release history without qualifying an inherited lightweight release tag. Validate later
+  anchor transitions starting from the inherited lifecycle state. The feature version retains the fork core.
+  Quality requests require a main or compatible maintenance branch context.
 
 ## Checkout context and Gradle surface
 

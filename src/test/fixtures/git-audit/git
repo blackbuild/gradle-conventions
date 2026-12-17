@@ -1,0 +1,54 @@
+#!/bin/sh
+PATH="$VERSION_FIXTURE_BASE_PATH"
+export PATH
+if [ -z "$VERSION_FIXTURE_GIT_CALLS" ]; then
+  exec git "$@"
+fi
+
+branch_ref() {
+  case "$1" in
+    refs/heads/*) git check-ref-format "$1" ;;
+    *) return 1 ;;
+  esac
+}
+
+tag_commit() {
+  case "$1" in
+    refs/tags/*'^{commit}') git check-ref-format "${1%"^{commit}"}" ;;
+    *) return 1 ;;
+  esac
+}
+
+allow_git() {
+  case "$1" in
+    rev-parse)
+      case "$#:$2" in
+        2:--is-inside-work-tree | 2:--is-shallow-repository) return 0 ;;
+        3:--verify) [ "$3" = HEAD ] || tag_commit "$3" ;;
+        *) return 1 ;;
+      esac ;;
+    rev-list)
+      [ "$2" = --first-parent ] &&
+        { { [ "$#" -eq 3 ] && [ "$3" = HEAD ]; } ||
+          { [ "$#" -eq 4 ] && [ "$4" = -- ] && branch_ref "$3"; }; } ;;
+    symbolic-ref)
+      [ "$#" -eq 3 ] && [ "$2" = --quiet ] && [ "$3" = HEAD ] ;;
+    show-ref)
+      [ "$#" -eq 5 ] && [ "$2" = --verify ] && [ "$3" = --quiet ] && [ "$4" = -- ] && branch_ref "$5" ;;
+    merge-base)
+      [ "$#" -eq 4 ] && [ "$2" = --all ] && [ "$4" = HEAD ] && branch_ref "$3" ;;
+    for-each-ref)
+      { [ "$#" -eq 3 ] && [ "$3" = refs/tags/ ] &&
+        [ "$2" = '--format=%(refname)%09%(objecttype)%09%(objectname)%09%(*objecttype)%09%(*objectname)' ]; } ||
+      { [ "$#" -eq 4 ] && [ "$2" = '--format=%(refname)' ] &&
+        [ "$3" = refs/heads/main ] && [ "$4" = refs/heads/release/ ]; } ;;
+    *) return 1 ;;
+  esac
+}
+
+if [ "$GIT_NO_LAZY_FETCH" != 1 ] || ! allow_git "$@"; then
+  printf 'REJECTED %s\n' "$*" >> "$VERSION_FIXTURE_GIT_CALLS"
+  exit 64
+fi
+printf '%s\n' "$*" >> "$VERSION_FIXTURE_GIT_CALLS"
+exec git "$@"

@@ -2,22 +2,51 @@ package com.blackbuild.gradle.conventions.tracer;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ProjectVersionConventionPluginFunctionalTest {
 
     @TempDir
     Path projectDirectory;
+
+    @TempDir
+    static Path auditTestKitDirectory;
+
+    @TempDir
+    Path toolsDirectory;
+
+    private ServerSocket origin;
+    private Map<String, String> auditedEnvironment;
+
+    @Test
+    void reportsCandidateAnchorAndFirstDescendantThroughBothVersionSurfaces() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/candidate");
+        assertVersion("2.0.0-rc.0");
+
+        git("commit", "--allow-empty", "-m", "First candidate descendant");
+        assertVersion("2.0.0-rc.1");
+    }
 
     @Test
     void assignsInitialDevelopmentVersionToRootAndSubproject() throws IOException, InterruptedException {
@@ -47,7 +76,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         git("config", "user.email", "gradle-conventions@example.invalid");
         git("add", ".");
         git("commit", "--message", "Tagged fixture");
-        git("tag", "v1.2.3");
+        annotate("v1.2.3");
         Files.writeString(projectDirectory.resolve("first-change.txt"), "first\n");
         git("add", "first-change.txt");
         git("commit", "--message", "First development commit");
@@ -65,29 +94,14 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
-    void assignsNextPatchDevelopmentVersionOnReleaseLine() throws IOException, InterruptedException {
-        writeMultiProjectFixture();
-
-        git("init", "--initial-branch=release/1.2.x");
-        git("config", "user.name", "Gradle Conventions Test");
-        git("config", "user.email", "gradle-conventions@example.invalid");
-        git("add", ".");
-        git("commit", "--message", "Release fixture");
-        git("tag", "v1.2.3");
-        Files.writeString(projectDirectory.resolve("first-maintenance-change.txt"), "first\n");
-        git("add", "first-maintenance-change.txt");
-        git("commit", "--message", "First maintenance commit");
-        Files.writeString(projectDirectory.resolve("second-maintenance-change.txt"), "second\n");
-        git("add", "second-maintenance-change.txt");
-        git("commit", "--message", "Second maintenance commit");
-        String head = git("rev-parse", "HEAD").trim();
-        assertEquals("", git("status", "--porcelain"));
-
-        BuildResult result = runVersionTask();
-
-        String expectedVersion = "1.2.4-dev.2+" + head;
-        assertEquals(expectedVersion, reportedVersion(result, "root"));
-        assertEquals(expectedVersion, reportedVersion(result, "child"));
+    void assignsNextPatchCandidateVersionOnReleaseLine() throws Exception {
+        initialize("main");
+        annotate("v1.2.3");
+        git("switch", "-c", "release/1.2.x");
+        git("commit", "--allow-empty", "-m", "First maintenance commit");
+        assertVersion("1.2.4-rc.1");
+        git("commit", "--allow-empty", "-m", "Second maintenance commit");
+        assertVersion("1.2.4-rc.2");
     }
 
     @Test
@@ -106,7 +120,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         assertFalse(result.getOutput().contains("root="));
         assertFalse(result.getOutput().contains("child="));
         assertTrue(result.getOutput().contains("Cannot calculate project version from a detached HEAD."));
-        assertTrue(result.getOutput().contains("Check out a named branch before running Gradle."));
+        assertTrue(result.getOutput().contains("referenceBranch"));
     }
 
     @Test
@@ -178,7 +192,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         git("config", "user.email", "gradle-conventions@example.invalid");
         git("add", ".");
         git("commit", "--message", "Tagged fixture");
-        git("tag", "v1.2.3");
+        annotate("v1.2.3");
         Files.writeString(projectDirectory.resolve("main-change.txt"), "main\n");
         git("add", "main-change.txt");
         git("commit", "--message", "Main development commit");
@@ -200,7 +214,7 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
-    void ignoresMalformedNearerTagWhenInheritingMainLine() throws IOException, InterruptedException {
+    void ignoresUnrelatedNearerTagWhenInheritingMainLine() throws IOException, InterruptedException {
         writeMultiProjectFixture();
 
         git("init", "--initial-branch=main");
@@ -208,11 +222,11 @@ class ProjectVersionConventionPluginFunctionalTest {
         git("config", "user.email", "gradle-conventions@example.invalid");
         git("add", ".");
         git("commit", "--message", "Canonical release");
-        git("tag", "v1.2.3");
+        annotate("v1.2.3");
         Files.writeString(projectDirectory.resolve("malformed-tag.txt"), "malformed\n");
         git("add", "malformed-tag.txt");
         git("commit", "--message", "Malformed tag target");
-        git("tag", "v9.9.9suffix");
+        git("tag", "build-9.9.9suffix");
         Files.writeString(projectDirectory.resolve("main-fork.txt"), "fork\n");
         git("add", "main-fork.txt");
         git("commit", "--message", "Feature fork point");
@@ -243,7 +257,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         Files.writeString(projectDirectory.resolve("release.txt"), "released\n");
         git("add", "release.txt");
         git("commit", "--message", "Release 1.2.3");
-        git("tag", "v1.2.3");
+        annotate("v1.2.3");
         Files.writeString(projectDirectory.resolve("maintenance.txt"), "maintenance\n");
         git("add", "maintenance.txt");
         git("commit", "--message", "Maintenance development commit");
@@ -270,7 +284,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         git("config", "user.email", "gradle-conventions@example.invalid");
         git("add", ".");
         git("commit", "--message", "Release 1.2.3");
-        git("tag", "v1.2.3");
+        annotate("v1.2.3");
         Files.writeString(projectDirectory.resolve("maintenance.txt"), "maintenance\n");
         git("add", "maintenance.txt");
         git("commit", "--message", "Maintenance development commit");
@@ -310,11 +324,11 @@ class ProjectVersionConventionPluginFunctionalTest {
         git("add", "feature-base.txt");
         git("commit", "--message", "Feature side");
         String featureSide = git("rev-parse", "HEAD").trim();
-        git("tag", "v1.2.3");
+        annotate("v1.2.3");
         git("merge", "--no-ff", "--message", "Feature-side criss-cross merge", mainSide);
         git("switch", "main");
         git("merge", "--no-ff", "--message", "Main-side criss-cross merge", featureSide);
-        git("tag", "v9.9.9");
+        annotate("v9.9.9");
         git("switch", "Feature/Criss__Cross");
         Files.writeString(projectDirectory.resolve("feature-head.txt"), "head\n");
         git("add", "feature-head.txt");
@@ -390,6 +404,489 @@ class ProjectVersionConventionPluginFunctionalTest {
         ));
     }
 
+    @Test
+    void promotesQualityAtOneCommitAndPrefersExactTagsOnNamedAndDetachedHead() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/milestone");
+        assertVersion("2.0.0-m.0");
+        annotate("stage/2.0.0/candidate");
+        assertVersion("2.0.0-rc.0");
+
+        for (String release : List.of("2.0.0-m.0", "2.0.0-rc.0", "2.0.0")) {
+            annotate("v" + release);
+            assertVersion(release);
+            git("checkout", "--detach");
+            assertVersion(release);
+            git("switch", "main");
+        }
+        git("commit", "--allow-empty", "-m", "New cycle");
+        assertVersion("2.1.0-dev.1+" + head());
+    }
+
+    @Test
+    void requiresTheCutOnMaintenanceFirstParentHistory() throws Exception {
+        initialize("main");
+        annotate("stage/1.4.0/candidate");
+        git("branch", "release/1.4.x");
+        git("commit", "--allow-empty", "-m", "Main candidate successor");
+        assertVersion("1.4.0-rc.1");
+        annotate("v1.4.0-rc.1");
+
+        git("switch", "release/1.4.x");
+        git("commit", "--allow-empty", "-m", "Maintenance work");
+        assertVersionFailure("release/1.4.x", "no matching cut anchor or final tag");
+
+        git("switch", "main");
+        annotate("stage/1.4.0/cut");
+        assertVersion("1.4.0-rc.1");
+        git("switch", "release/1.4.x");
+        assertVersionFailure("release/1.4.x", "no matching cut anchor or final tag");
+
+        git("rebase", "main");
+        assertVersion("1.4.0-rc.2");
+        git("checkout", "--detach", "main");
+        assertVersion("1.4.0-rc.1");
+        git("switch", "main");
+        git("commit", "--allow-empty", "-m", "Main work after the cut");
+        assertVersion("1.5.0-dev.1+" + head());
+    }
+
+    @Test
+    void viewsUnfinalizedCutIndependentlyFromBothLines() throws Exception {
+        initialize("main");
+        annotate("stage/1.4.0/candidate");
+        git("commit", "--allow-empty", "-m", "Candidate work");
+        git("commit", "--allow-empty", "-m", "Cut");
+        annotate("stage/1.4.0/cut");
+        assertVersion("1.5.0-dev.0+" + head());
+
+        git("switch", "-c", "release/1.4.x");
+        assertVersion("1.4.0-rc.2");
+        git("checkout", "--detach");
+        assertVersion("1.4.0-rc.2", "-PreferenceBranch=release/1.4.x");
+        assertVersion("1.5.0-dev.0+" + head(), "-PreferenceBranch=main");
+        git("switch", "main");
+        git("commit", "--allow-empty", "-m", "Main after cut");
+        assertVersion("1.5.0-dev.1+" + head());
+    }
+
+    @Test
+    void rejectsMissingConflictingAndOffPathReferenceBranches() throws Exception {
+        initialize("main");
+        git("branch", "release/1.4.x");
+        assertVersionFailure("conflicts", "referenceBranch", "-PreferenceBranch=release/1.4.x");
+        git("commit", "--allow-empty", "-m", "Commit outside maintenance history");
+        git("checkout", "--detach");
+        assertVersionFailure("refs/heads", "referenceBranch", "-PreferenceBranch=missing");
+        assertVersionFailure("first-parent", "referenceBranch", "-PreferenceBranch=release/1.4.x");
+    }
+
+    @Test
+    void doesNotUseAnExactPrereleaseTagAsMaintenanceAnchor() throws Exception {
+        initialize("release/1.4.x");
+        annotate("v1.4.0-rc.7");
+        assertVersion("1.4.0-rc.7");
+        git("commit", "--allow-empty", "-m", "Untagged maintenance build");
+        assertVersionFailure("release/1.4.x", "no matching cut anchor or final tag");
+        annotate("stage/1.4.0/candidate");
+        assertVersionFailure("release/1.4.x", "no matching cut anchor or final tag");
+        annotate("stage/1.4.0/cut");
+        assertVersion("1.4.0-rc.0");
+    }
+
+    @Test
+    void startsCandidateAtCutWithoutAnEarlierCandidate() throws Exception {
+        initialize("main");
+        annotate("stage/1.4.0/milestone");
+        git("commit", "--allow-empty", "-m", "Cut");
+        annotate("stage/1.4.0/cut");
+        git("switch", "-c", "release/1.4.x");
+        assertVersion("1.4.0-rc.0");
+        git("commit", "--allow-empty", "-m", "Maintenance after cut");
+        assertVersion("1.4.0-rc.1");
+        annotate("stage/1.5.0/bump");
+        assertVersionFailure("stage/1.5.0/bump", "release/1.4.x");
+    }
+
+    @Test
+    void resetsDistanceOnHigherBumpAndRejectsBackwardTransitions() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/candidate");
+        git("commit", "--allow-empty", "-m", "Backward stage");
+        annotate("stage/2.0.0/milestone");
+        assertVersionFailure("stage/2.0.0/milestone", "backward");
+        git("tag", "-d", "stage/2.0.0/milestone");
+        annotate("stage/3.0.0/bump");
+        assertVersion("3.0.0-dev.0+" + head());
+        git("commit", "--allow-empty", "-m", "After bump");
+        assertVersion("3.0.0-dev.1+" + head());
+        annotate("stage/2.1.0/bump");
+        assertVersionFailure("stage/2.1.0/bump", "backward");
+    }
+
+    @Test
+    void countsFirstParentsAndKeepsAnchorAcrossPrereleaseTags() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/candidate");
+        git("switch", "-c", "side");
+        git("commit", "--allow-empty", "-m", "Side release");
+        annotate("v9.0.0");
+        annotate("v9.0.0side");
+        git("commit", "--allow-empty", "-m", "Side follow-up");
+        git("switch", "main");
+        git("commit", "--allow-empty", "-m", "First candidate");
+        annotate("v2.0.0-rc.1");
+        git("merge", "--no-ff", "--no-edit", "side");
+        assertVersion("2.0.0-rc.2");
+    }
+
+    @Test
+    void rejectsReleaseTagWhoseNumberDiffersFromItsCandidateDistance() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/candidate");
+        git("commit", "--allow-empty", "-m", "First candidate descendant");
+        annotate("v2.0.0-rc.2");
+        assertVersionFailure("v2.0.0-rc.2", "expected 'v2.0.0-rc.1'");
+        git("checkout", "--detach");
+        assertVersionFailure("v2.0.0-rc.2", "expected 'v2.0.0-rc.1'");
+
+        git("switch", "main");
+        git("commit", "--allow-empty", "-m", "Second candidate descendant");
+        assertVersionFailure("v2.0.0-rc.2", "expected 'v2.0.0-rc.1'");
+        git("tag", "-d", "v2.0.0-rc.2");
+        git("tag", "-a", "v2.0.0-rc.1", "-m", "First candidate", "HEAD^");
+        assertVersion("2.0.0-rc.2");
+    }
+
+    @Test
+    void checksMilestoneDistanceAgainstItsOwnAnchorAtCandidatePromotion() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/milestone");
+        git("commit", "--allow-empty", "-m", "Promote to candidate");
+        annotate("stage/2.0.0/candidate");
+        annotate("v2.0.0-m.0");
+        assertVersionFailure("v2.0.0-m.0", "expected 'v2.0.0-m.1'");
+        git("tag", "-d", "v2.0.0-m.0");
+        annotate("v2.0.0-m.1");
+        assertVersion("2.0.0-m.1");
+        annotate("v2.0.0-rc.1");
+        assertVersionFailure("v2.0.0-rc.1", "expected 'v2.0.0-rc.0'");
+    }
+
+    @Test
+    void checksPostFinalMaintenanceCandidateDistance() throws Exception {
+        initialize("main");
+        annotate("v1.4.0");
+        git("switch", "-c", "release/1.4.x");
+        git("commit", "--allow-empty", "-m", "First maintenance candidate");
+        annotate("v1.4.1-rc.2");
+        assertVersionFailure("v1.4.1-rc.2", "expected 'v1.4.1-rc.1'");
+        git("checkout", "--detach");
+        assertVersionFailure("v1.4.1-rc.2", "expected 'v1.4.1-rc.1'");
+        git("tag", "-d", "v1.4.1-rc.2");
+        annotate("v1.4.1-rc.1");
+        assertVersion("1.4.1-rc.1");
+    }
+
+    @Test
+    void checksPreFinalCutCandidateDistanceWithoutAnEarlierCandidateAnchor() throws Exception {
+        initialize("main");
+        annotate("stage/1.4.0/cut");
+        git("switch", "-c", "release/1.4.x");
+        annotate("v1.4.0-rc.1");
+        assertVersionFailure("v1.4.0-rc.1", "expected 'v1.4.0-rc.0'");
+        git("tag", "-d", "v1.4.0-rc.1");
+        annotate("v1.4.0-rc.0");
+        assertVersion("1.4.0-rc.0");
+    }
+
+    @Test
+    void rejectsCandidateAnchorThatWouldResetTheCutDistance() throws Exception {
+        initialize("main");
+        annotate("stage/1.4.0/cut");
+        git("switch", "-c", "release/1.4.x");
+        git("commit", "--allow-empty", "-m", "First maintenance candidate");
+        annotate("v1.4.0-rc.1");
+        assertVersion("1.4.0-rc.1");
+        git("commit", "--allow-empty", "-m", "Second maintenance candidate");
+        annotate("stage/1.4.0/candidate");
+        assertVersionFailure("stage/1.4.0/candidate", "candidate cycle is already anchored");
+
+        annotate("v1.4.0-rc.0");
+        git("checkout", "--detach");
+        assertVersionFailure("stage/1.4.0/candidate", "candidate cycle is already anchored");
+        git("tag", "-d", "v1.4.0-rc.0", "stage/1.4.0/candidate");
+        git("switch", "release/1.4.x");
+        assertVersion("1.4.0-rc.2");
+    }
+
+    @Test
+    void rejectsCandidateAnchorThatWouldResetThePostFinalDistance() throws Exception {
+        initialize("main");
+        annotate("v1.4.0");
+        git("switch", "-c", "release/1.4.x");
+        git("commit", "--allow-empty", "-m", "First maintenance candidate after the final");
+        annotate("v1.4.1-rc.1");
+        assertVersion("1.4.1-rc.1");
+        git("commit", "--allow-empty", "-m", "Second maintenance candidate after the final");
+        annotate("stage/1.4.1/candidate");
+        assertVersionFailure("stage/1.4.1/candidate", "candidate cycle is already anchored");
+
+        git("tag", "-d", "stage/1.4.1/candidate");
+        assertVersion("1.4.1-rc.2");
+    }
+
+    @Test
+    void acceptsLightweightFinalStrictlyBeforeCutover() throws Exception {
+        initialize("main");
+        git("tag", "v1.2.3");
+        git("commit", "--allow-empty", "-m", "Policy begins");
+        annotate("version-policy/1");
+        assertVersion("1.3.0-dev.1+" + head());
+        git("tag", "v1.3.0-m.0");
+        assertVersionFailure("v1.3.0-m.0", "annotated");
+        git("tag", "-d", "v1.3.0-m.0");
+        git("commit", "--allow-empty", "-m", "After policy");
+        git("tag", "v1.3.0-rc.0");
+        assertVersionFailure("v1.3.0-rc.0", "annotated");
+    }
+
+    @Test
+    void requiresAnnotationWithoutAFirstParentCutover() throws Exception {
+        initialize("main");
+        git("tag", "v1.2.3");
+        assertVersionFailure("v1.2.3", "annotated");
+        git("switch", "-c", "side");
+        git("commit", "--allow-empty", "-m", "Side policy");
+        annotate("version-policy/1");
+        git("switch", "main");
+        git("merge", "--no-ff", "--no-edit", "side");
+        assertVersionFailure("v1.2.3", "annotated");
+    }
+
+    @Test
+    void rejectsMalformedReservedTagsAndInvalidPolicyMarkers() throws Exception {
+        initialize("main");
+        for (String tag : List.of("v9.9.9suffix", "stage/01.2.3/candidate", "version-policy/01")) {
+            annotate(tag);
+            assertVersionFailure(tag, "malformed");
+            git("tag", "-d", tag);
+        }
+        for (String tag : List.of("stage/1.2.3/candidate", "version-policy/1")) {
+            git("tag", tag);
+            assertVersionFailure(tag, "annotated");
+            git("tag", "-d", tag);
+        }
+        git("tag", "-a", "version-policy/1", "-m", "Invalid marker", "HEAD^{tree}");
+        assertVersionFailure("version-policy/1", "peel to a commit");
+    }
+
+    @Test
+    void rejectsCompetingReleaseIdentities() throws Exception {
+        initialize("main");
+        annotate("v2.0.0-rc.0");
+        annotate("v2.0.0-rc.1");
+        assertVersionFailure("v2.0.0-rc.0", "v2.0.0-rc.1");
+        git("checkout", "--detach");
+        assertVersionFailure("v2.0.0-rc.0", "v2.0.0-rc.1");
+        git("switch", "main");
+        git("tag", "-d", "v2.0.0-rc.1");
+        annotate("stage/3.0.0/candidate");
+        assertVersionFailure("v2.0.0-rc.0", "stage/3.0.0/candidate");
+    }
+
+    @Test
+    void rejectsEarlierQualityReversalEvenForAnExactDetachedBuild() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/candidate");
+        git("commit", "--allow-empty", "-m", "Backward quality transition");
+        annotate("stage/2.0.0/milestone");
+        git("commit", "--allow-empty", "-m", "Tagged build");
+        annotate("v2.0.0");
+        assertVersionFailure("stage/2.0.0/milestone", "backward");
+        git("checkout", "--detach");
+        assertVersionFailure("stage/2.0.0/milestone", "backward");
+    }
+
+    @Test
+    void rejectsEarlierBackwardBumpEvenForAnExactDetachedBuild() throws Exception {
+        initialize("main");
+        annotate("stage/3.0.0/candidate");
+        git("commit", "--allow-empty", "-m", "Backward bump");
+        annotate("stage/2.0.0/bump");
+        git("commit", "--allow-empty", "-m", "Tagged build");
+        annotate("v3.0.0");
+        assertVersionFailure("stage/2.0.0/bump", "backward");
+        git("checkout", "--detach");
+        assertVersionFailure("stage/2.0.0/bump", "backward");
+    }
+
+    @Test
+    void rejectsPostFinalPatchMilestoneEvenForAnExactDetachedBuild() throws Exception {
+        initialize("main");
+        annotate("v1.2.3");
+        git("commit", "--allow-empty", "-m", "Post-final patch milestone");
+        annotate("stage/1.2.4/milestone");
+        annotate("v1.2.4-m.0");
+        assertVersionFailure("stage/1.2.4/milestone", "backward");
+        git("checkout", "--detach");
+        assertVersionFailure("stage/1.2.4/milestone", "backward");
+    }
+
+    @Test
+    void rejectsBackwardQualityAnchorAfterFeatureFork() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/candidate");
+        git("switch", "-c", "feature/readme");
+        git("commit", "--allow-empty", "-m", "Feature commit");
+        annotate("stage/2.0.0/milestone");
+        assertVersionFailure("stage/2.0.0/milestone", "backward");
+    }
+
+    @Test
+    void validatesFeatureAnchorsAgainstTheResolvedForkCore() throws Exception {
+        initialize("main");
+        annotate("v1.2.3");
+        git("switch", "-c", "feature/readme");
+        git("commit", "--allow-empty", "-m", "Backward feature bump");
+        annotate("stage/1.2.5/bump");
+        assertVersionFailure("stage/1.2.5/bump", "backward");
+    }
+
+    @Test
+    void usesForkPolicyForInheritedReleaseEligibility() throws Exception {
+        initialize("main");
+        git("tag", "v1.2.3");
+        git("switch", "-c", "feature/readme");
+        git("commit", "--allow-empty", "-m", "Feature prerelease");
+        git("tag", "v2.0.0-m.0");
+        git("commit", "--allow-empty", "-m", "Feature-only marker and anchor");
+        annotate("version-policy/1");
+        annotate("stage/9.0.0/candidate");
+        assertVersionFailure("v1.2.3", "annotated");
+
+        git("tag", "-d", "v1.2.3");
+        git("tag", "-a", "v1.2.3", "-m", "Historical final", "main");
+        assertVersion("1.3.0-dev.feature-readme.2+" + head());
+
+        git("switch", "main");
+        git("merge", "--no-ff", "--no-edit", "feature/readme");
+        assertVersion("1.3.0-dev.1+" + head());
+    }
+
+    @Test
+    void validatesReservedTagsOnFeatureFirstParents() throws Exception {
+        initialize("main");
+        git("switch", "-c", "feature/readme");
+        git("commit", "--allow-empty", "-m", "Feature commit");
+        annotate("version-policy/01");
+        assertVersionFailure("version-policy/01", "malformed");
+        git("tag", "-d", "version-policy/01");
+        git("tag", "stage/9.0.0/candidate");
+        assertVersionFailure("stage/9.0.0/candidate", "annotated");
+    }
+
+    @Test
+    void resolvesNestedStageAnchorWithDetachedReferenceBranch() throws Exception {
+        initialize("main");
+        annotate("anchor-target");
+        git("tag", "-a", "stage/2.0.0/candidate", "-m", "Nested candidate", "anchor-target");
+        assertTrue(git("cat-file", "-p", "refs/tags/stage/2.0.0/candidate").lines().anyMatch("type tag"::equals));
+        git("checkout", "--detach");
+        assertVersion("2.0.0-rc.0", "-PreferenceBranch=main");
+    }
+
+    @AfterEach
+    void verifiesReadOnlyGitObservation() throws IOException {
+        if (origin != null) {
+            try (ServerSocket server = origin) {
+                server.setSoTimeout(50);
+                assertThrows(SocketTimeoutException.class, () -> {
+                    try (var connection = server.accept()) {
+                        throw new AssertionError("Unexpected connection to fixture origin");
+                    }
+                });
+            }
+        }
+        if (auditedEnvironment != null) {
+            String calls = Files.readString(toolsDirectory.resolve("calls"));
+            assertFalse(calls.isBlank(), "Expected the Git audit shim to observe the build");
+            assertFalse(calls.contains("REJECTED "), calls);
+        }
+    }
+
+    private String head() throws Exception {
+        return git("rev-parse", "HEAD").trim();
+    }
+
+    private void assertVersionFailure(String diagnostic, String rule, String... properties) throws IOException {
+        var before = sourceSnapshot();
+        String output = versionRunner("printVersion", properties).buildAndFail().getOutput();
+        assertSourceSnapshot(before);
+        assertTrue(output.contains(diagnostic), output);
+        assertTrue(output.contains(rule), output);
+        assertFalse(output.lines().anyMatch(line -> line.matches("[0-9]+[.][0-9]+[.][0-9]+.*")), output);
+    }
+
+    private void initialize(String branch) throws Exception {
+        writeMultiProjectFixture();
+        git("init", "--initial-branch=" + branch);
+        git("config", "maintenance.auto", "false");
+        git("config", "user.name", "Gradle Conventions Test");
+        git("config", "user.email", "gradle-conventions@example.invalid");
+        git("add", ".");
+        git("commit", "-m", "Initial fixture");
+        origin = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
+        git("remote", "add", "origin", "http://127.0.0.1:" + origin.getLocalPort() + "/fixture.git");
+        if (Files.getFileStore(toolsDirectory).supportsFileAttributeView("posix")) {
+            auditedEnvironment = new HashMap<>(System.getenv());
+            auditedEnvironment.put("VERSION_FIXTURE_GIT_CALLS", toolsDirectory.resolve("calls").toString());
+        }
+    }
+
+    private void annotate(String tag) throws IOException, InterruptedException {
+        git("tag", "-a", tag, "-m", tag);
+    }
+
+    private void assertVersion(String expected, String... properties) throws IOException {
+        var before = sourceSnapshot();
+        assertEquals(expected + System.lineSeparator(), versionRunner("printVersion", properties).build().getOutput());
+        BuildResult result = versionRunner("showProjectVersions", properties).build();
+        assertSourceSnapshot(before);
+        assertEquals(expected, reportedVersion(result, "root"));
+        assertEquals(expected, reportedVersion(result, "child"));
+    }
+
+    private Map<Path, String> sourceSnapshot() throws IOException {
+        Map<Path, String> snapshot = new HashMap<>();
+        try (var paths = Files.walk(projectDirectory)) {
+            for (Path file : paths.filter(Files::isRegularFile).toList()) {
+                Path relative = projectDirectory.relativize(file);
+                if (!relative.startsWith(".gradle") && !relative.startsWith("build")) {
+                    snapshot.put(relative, Base64.getEncoder().encodeToString(Files.readAllBytes(file)));
+                }
+            }
+        }
+        return snapshot;
+    }
+
+    private void assertSourceSnapshot(Map<Path, String> before) throws IOException {
+        var after = sourceSnapshot();
+        assertEquals(before.keySet(), after.keySet(), "Fixture paths changed");
+        assertTrue(before.equals(after), "Fixture file contents changed");
+    }
+
+    private GradleRunner versionRunner(String task, String... properties) {
+        var arguments = new ArrayList<>(List.of(task, "--offline", "--quiet"));
+        arguments.addAll(List.of(properties));
+        GradleRunner runner = GradleRunner.create().withProjectDir(projectDirectory.toFile())
+            .withPluginClasspath().withArguments(arguments);
+        if (auditedEnvironment != null) {
+            runner.withEnvironment(auditedEnvironment).withTestKitDir(auditTestKitDirectory.toFile());
+        }
+        return runner;
+    }
+
     private void writeMultiProjectFixture() throws IOException {
         Files.writeString(
             projectDirectory.resolve("settings.gradle"),
@@ -404,7 +901,7 @@ class ProjectVersionConventionPluginFunctionalTest {
                     id 'com.blackbuild.gradle-conventions.test.project-version'
                 }
 
-                tasks.register('printProjectVersions') {
+                tasks.register('showProjectVersions') {
                     doLast {
                         println "root=${project.version}"
                         println "child=${project(':child').version}"
@@ -418,7 +915,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         return GradleRunner.create()
             .withProjectDir(projectDirectory.toFile())
             .withPluginClasspath()
-            .withArguments("printProjectVersions", "--quiet")
+            .withArguments("showProjectVersions", "--quiet")
             .build();
     }
 
@@ -426,7 +923,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         return GradleRunner.create()
             .withProjectDir(projectDirectory.toFile())
             .withPluginClasspath()
-            .withArguments("printProjectVersions", "--quiet")
+            .withArguments("showProjectVersions", "--quiet")
             .buildAndFail();
     }
 

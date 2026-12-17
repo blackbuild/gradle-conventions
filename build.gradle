@@ -33,6 +33,14 @@ testing {
     }
 }
 
+tasks.withType(Test).configureEach {
+    def fixturePath = providers.environmentVariable("PATH").get()
+    def gitAudit = file("src/test/fixtures/git-audit/git")
+    inputs.file(gitAudit).withPathSensitivity(PathSensitivity.RELATIVE)
+    environment("VERSION_FIXTURE_BASE_PATH", fixturePath)
+    environment("PATH", gitAudit.parentFile.absolutePath + File.pathSeparator + fixturePath)
+}
+
 tasks.named("test", Test) {
     javaLauncher = javaToolchains.launcherFor {
         languageVersion = JavaLanguageVersion.of(21)
