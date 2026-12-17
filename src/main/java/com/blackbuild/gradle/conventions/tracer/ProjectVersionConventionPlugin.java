@@ -1,8 +1,10 @@
 package com.blackbuild.gradle.conventions.tracer;
 
+import org.gradle.api.Action;
 import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
+import org.gradle.api.Task;
 import org.gradle.process.ExecOutput;
 
 import java.util.ArrayList;
@@ -58,6 +60,42 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
 
         project.allprojects(candidate -> candidate.setVersion(version));
         project.getTasks().register("printVersion", task -> task.doLast(ignored -> System.out.println(version)));
+        VersionPolicy policy = project.getExtensions().create("versionPolicy", VersionPolicy.class);
+        policy.getRequireMainRc().convention(true);
+        policy.getRequireMaintenanceRc().convention(false);
+        project.getTasks().register("canRelease", task -> {
+            task.setDescription("Prints the proposed version after checking local Git release prerequisites.");
+            task.doLast(releaseCheck(project, history, branch, head, policy));
+        });
+    }
+
+    private Action<Task> releaseCheck(Project project, VersionHistory history, String branch, String head,
+                                      VersionPolicy policy) {
+        try {
+            String line = branch == null ? checkoutBranch(project, head, false) : branch;
+            if (line == null) {
+                throw new GradleException("canRelease requires a branch context. Set referenceBranch to a local main "
+                    + "or maintenance branch whose first-parent history contains HEAD.");
+            }
+            if (!isLine(line)) {
+                throw new GradleException("canRelease requires main or a maintenance branch. Branch '" + line
+                    + "' is development-only.");
+            }
+            String request = project.getProviders().gradleProperty("version.stage").getOrElse("final");
+            var requireRc = line.equals("main") ? policy.getRequireMainRc() : policy.getRequireMaintenanceRc();
+            var proposal = history.releaseProposal(line, request);
+            String version = proposal.version();
+            String missingRcEvidence = proposal.missingRcEvidence();
+            return ignored -> {
+                if (missingRcEvidence != null && requireRc.get()) {
+                    throw new GradleException(missingRcEvidence);
+                }
+                System.out.println(version);
+            };
+        } catch (GradleException failure) {
+            String diagnostic = failure.getMessage();
+            return ignored -> { throw new GradleException(diagnostic); };
+        }
     }
 
     private boolean isLine(String branch) {
@@ -87,9 +125,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             if (commit == null && name.equals(VersionHistory.POLICY_TAG)) {
                 throw new GradleException("Tag '" + name + "' must peel to a commit.");
             }
-            if (commit != null) {
-                tags.add(new VersionHistory.GitTag(name, commit, annotated));
-            }
+            tags.add(new VersionHistory.GitTag(name, commit, annotated));
         }
         return tags;
     }

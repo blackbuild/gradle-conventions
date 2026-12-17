@@ -13,6 +13,7 @@ import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
@@ -37,6 +38,185 @@ class ProjectVersionConventionPluginFunctionalTest {
 
     private ServerSocket origin;
     private Map<String, String> auditedEnvironment;
+
+    @Test
+    void proposesFinalFromTheMainCandidateAtHead() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/candidate");
+        assertProposal("2.0.0-rc.0", "-Pversion.stage=candidate");
+        assertPreflightFailure("active candidate stage", "-Pversion.stage=milestone");
+        annotate("v2.0.0-rc.0");
+
+        assertProposal("2.0.0");
+        assertVersion("2.0.0-rc.0");
+    }
+
+    @Test
+    void proposesTheActiveQualityStageIndependentlyOfExactBuildTags() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/milestone");
+        assertProposal("2.0.0-m.0", "-Pversion.stage=milestone");
+        assertPreflightFailure("active milestone stage", "-Pversion.stage=candidate");
+
+        annotate("v2.0.0-m.0");
+        annotate("stage/2.0.0/candidate");
+        assertProposal("2.0.0-rc.0", "-Pversion.stage=candidate");
+        assertPreflightFailure("active candidate stage", "-Pversion.stage=milestone");
+        assertVersion("2.0.0-m.0");
+
+        git("commit", "--allow-empty", "-m", "Follow-up candidate work");
+        assertProposal("2.0.0-rc.1", "-Pversion.stage=candidate");
+    }
+
+    @Test
+    void validatesBranchContextForPreflightEvenWhenAnExactTagIdentifiesTheBuild() throws Exception {
+        initialize("main");
+        git("branch", "release/2.0.x");
+        git("commit", "--allow-empty", "-m", "Start candidate on main");
+        annotate("stage/2.0.0/candidate");
+        annotate("v2.0.0-rc.0");
+
+        assertPreflightFailure("conflicts with checked-out branch", "-PreferenceBranch=release/2.0.x");
+        git("checkout", "--detach");
+        assertPreflightFailure("Set referenceBranch");
+        assertPreflightFailure("existing local branch", "-PreferenceBranch=absent");
+        assertPreflightFailure("first-parent history", "-PreferenceBranch=release/2.0.x");
+        assertProposal("2.0.0", "-PreferenceBranch=main");
+        git("branch", "-f", "release/2.0.x", "HEAD");
+        git("branch", "release/2.1.x", "HEAD");
+        assertPreflightFailure("no matching cut anchor or final tag", "-PreferenceBranch=release/2.0.x");
+        assertPreflightFailure("does not match release line", "-PreferenceBranch=release/2.1.x");
+        assertVersion("2.0.0-rc.0");
+        assertVersion("2.0.0-rc.0", "-PreferenceBranch=main");
+    }
+
+    @Test
+    void requiresTheExactAnnotatedCandidateTagAtHeadForMainFinals() throws Exception {
+        initialize("main");
+        git("commit", "--allow-empty", "-m", "Start candidate");
+        annotate("stage/2.0.0/candidate");
+        assertPreflightFailure("requires annotated tag 'v2.0.0-rc.0' pointing to HEAD");
+
+        git("tag", "v2.0.0-rc.0");
+        assertPreflightFailure("Tag 'v2.0.0-rc.0' must be annotated");
+        git("tag", "-d", "v2.0.0-rc.0");
+
+        annotate("v2.0.0-rc.1");
+        assertPreflightFailure("expected 'v2.0.0-rc.0'");
+        git("tag", "-d", "v2.0.0-rc.1");
+
+        git("tag", "-a", "v2.0.0-rc.0", "-m", "Expected name on earlier commit", "HEAD^");
+        assertPreflightFailure("requires annotated tag 'v2.0.0-rc.0' pointing to HEAD");
+        git("tag", "-d", "v2.0.0-rc.0");
+
+        annotate("v2.1.0-rc.0");
+        assertPreflightFailure("for a different core on the same commit");
+    }
+
+    @Test
+    void rejectsUsedProposalIdentitiesAtHeadAndElsewhere() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/candidate");
+        annotate("v2.0.0-rc.0");
+        assertPreflightFailure("Local tag 'v2.0.0-rc.0' already exists", "-Pversion.stage=candidate");
+
+        git("switch", "-c", "side");
+        git("commit", "--allow-empty", "-m", "Off-line version");
+        annotate("v2.0.0");
+        git("switch", "main");
+        assertPreflightFailure("Local tag 'v2.0.0' already exists");
+        git("tag", "-d", "v2.0.0");
+
+        git("tag", "v2.0.0", "HEAD^{tree}");
+        assertPreflightFailure("Local tag 'v2.0.0' already exists");
+        git("tag", "-d", "v2.0.0");
+
+        annotate("v2.0.0");
+        assertPreflightFailure("Local tag 'v2.0.0' already exists");
+        assertVersion("2.0.0");
+    }
+
+    @Test
+    void allowsMainFinalInDevelopmentWhenItsRcRequirementIsDisabled() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/bump");
+        git("commit", "--allow-empty", "-m", "Development work");
+
+        assertPreflightFailure("requires the active candidate stage");
+        Files.writeString(projectDirectory.resolve("build.gradle"), """
+
+            tasks.named('canRelease').get()
+            versionPolicy { requireMainRc = false }
+            """, StandardOpenOption.APPEND);
+        assertProposal("2.0.0");
+        assertVersion("2.0.0-dev.1+" + head());
+    }
+
+    @Test
+    void allowsDirectMaintenanceFinalAndRespectsItsIndependentRcOverride() throws Exception {
+        initialize("main");
+        annotate("v2.0.0");
+        git("switch", "-c", "release/2.0.x");
+        git("commit", "--allow-empty", "-m", "First patch");
+        git("commit", "--allow-empty", "-m", "Second patch");
+
+        assertProposal("2.0.1");
+        assertVersion("2.0.1-rc.2");
+        Files.writeString(projectDirectory.resolve("build.gradle"),
+            "\nversionPolicy { requireMainRc = false; requireMaintenanceRc = true }\n",
+            StandardOpenOption.APPEND);
+        assertPreflightFailure("requires annotated tag 'v2.0.1-rc.2' pointing to HEAD");
+        annotate("v2.0.1-rc.2");
+        assertProposal("2.0.1");
+    }
+
+    @Test
+    void preflightAtTheCutUsesTheNamedOrReferencedReleaseLine() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/cut");
+        assertPreflightFailure("active dev stage", "-Pversion.stage=candidate");
+        git("switch", "-c", "release/2.0.x");
+        assertProposal("2.0.0-rc.0", "-Pversion.stage=candidate");
+
+        git("checkout", "--detach");
+        assertProposal("2.0.0", "-PreferenceBranch=release/2.0.x");
+        assertPreflightFailure("active dev stage", "-PreferenceBranch=main", "-Pversion.stage=candidate");
+    }
+
+    @Test
+    void rejectsAFinalThatWouldIntroduceACompetingCoreAtTheCut() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/cut");
+        Files.writeString(projectDirectory.resolve("build.gradle"), "\nversionPolicy { requireMainRc = false }\n",
+            StandardOpenOption.APPEND);
+
+        assertPreflightFailure("Tag 'v2.1.0' conflicts with tag 'stage/2.0.0/cut' for a different core on the same commit");
+        git("branch", "release/2.0.x");
+        git("commit", "--allow-empty", "-m", "First main commit after cut");
+        assertProposal("2.1.0");
+        git("switch", "release/2.0.x");
+        assertProposal("2.0.0");
+    }
+
+    @Test
+    void rejectsDevelopmentOnlyBranchesAndUnknownStageRequests() throws Exception {
+        initialize("main");
+        assertPreflightFailure("Use final, milestone, or candidate", "-Pversion.stage=preview");
+        git("switch", "-c", "feature/example");
+        assertPreflightFailure("development-only");
+        assertPreflightFailure("development-only", "-Pversion.stage=candidate");
+    }
+
+    private void assertPreflightFailure(String diagnostic, String... properties) throws IOException {
+        String output = taskFailureOutput("canRelease", properties);
+        assertTrue(output.contains(diagnostic), output);
+    }
+
+    private void assertProposal(String expected, String... properties) throws IOException {
+        var before = sourceSnapshot();
+        assertEquals(expected + System.lineSeparator(), versionRunner("canRelease", properties).build().getOutput());
+        assertSourceSnapshot(before);
+    }
 
     @Test
     void reportsCandidateAnchorAndFirstDescendantThroughBothVersionSurfaces() throws Exception {
@@ -820,12 +1000,17 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     private void assertVersionFailure(String diagnostic, String rule, String... properties) throws IOException {
-        var before = sourceSnapshot();
-        String output = versionRunner("printVersion", properties).buildAndFail().getOutput();
-        assertSourceSnapshot(before);
+        String output = taskFailureOutput("printVersion", properties);
         assertTrue(output.contains(diagnostic), output);
         assertTrue(output.contains(rule), output);
+    }
+
+    private String taskFailureOutput(String task, String... properties) throws IOException {
+        var before = sourceSnapshot();
+        String output = versionRunner(task, properties).buildAndFail().getOutput();
+        assertSourceSnapshot(before);
         assertFalse(output.lines().anyMatch(line -> line.matches("[0-9]+[.][0-9]+[.][0-9]+.*")), output);
+        return output;
     }
 
     private void initialize(String branch) throws Exception {
@@ -876,6 +1061,8 @@ class ProjectVersionConventionPluginFunctionalTest {
         assertTrue(before.equals(after), "Fixture file contents changed");
     }
 
+    // The Groovy DSL fixtures use TestKit's invoking Gradle and its bundled Groovy.
+    // Repository validation uses the Gradle 9.7.1 wrapper.
     private GradleRunner versionRunner(String task, String... properties) {
         var arguments = new ArrayList<>(List.of(task, "--offline", "--quiet"));
         arguments.addAll(List.of(properties));
