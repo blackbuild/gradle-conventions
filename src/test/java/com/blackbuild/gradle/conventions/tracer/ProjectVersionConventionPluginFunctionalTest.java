@@ -454,6 +454,17 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
+    void doesNotUseAnExactPrereleaseTagAsMaintenanceAnchor() throws Exception {
+        initialize("release/1.4.x");
+        annotate("v1.4.0-rc.0");
+        assertVersion("1.4.0-rc.0");
+        git("commit", "--allow-empty", "-m", "Untagged maintenance build");
+        assertVersionFailure("release/1.4.x", "no matching lifecycle anchor");
+        annotate("stage/1.4.0/candidate");
+        assertVersion("1.4.0-rc.0");
+    }
+
+    @Test
     void startsCandidateAtCutWithoutAnEarlierCandidate() throws Exception {
         initialize("main");
         annotate("stage/1.4.0/milestone");

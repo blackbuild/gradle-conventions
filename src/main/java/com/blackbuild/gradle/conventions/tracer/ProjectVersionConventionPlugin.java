@@ -44,9 +44,9 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
 
         List<String> path = gitLines(project, "rev-list", "--first-parent", "HEAD");
         List<VersionHistory.GitTag> tags = observeTags(project);
-        boolean tagged = VersionHistory.hasAnnotatedRelease(tags, head);
-        String branch = checkoutBranch(project, head, tagged);
         VersionHistory history = new VersionHistory(path, tags);
+        boolean tagged = history.hasExactRelease();
+        String branch = checkoutBranch(project, head, tagged);
         String version;
         if (branch == null || isLine(branch)) {
             version = history.buildVersion(branch, head);

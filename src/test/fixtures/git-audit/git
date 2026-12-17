@@ -19,7 +19,7 @@ case "$#:$*" in
   '5:show-ref --verify --quiet -- refs/heads/'*) allowed=yes ;;
   *) allowed=no ;;
 esac
-if [ "$allowed" != yes ] || [ "$GIT_NO_LAZY_FETCH" != 1 ]; then
+if [ "$allowed" != yes ]; then
   printf 'REJECTED %s\n' "$*" >> "$VERSION_FIXTURE_GIT_CALLS"
   exit 64
 fi

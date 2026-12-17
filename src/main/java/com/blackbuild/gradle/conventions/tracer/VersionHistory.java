@@ -25,6 +25,7 @@ final class VersionHistory {
 
     private final Map<Integer, Events> events = new TreeMap<>();
     private final int tip;
+    private final String exactRelease;
 
     VersionHistory(List<String> firstParents, List<GitTag> tags) {
         tip = firstParents.size() - 1;
@@ -46,6 +47,7 @@ final class VersionHistory {
                 events.computeIfAbsent(position, ignored -> new Events()).add(version);
             }
         }
+        exactRelease = selectExactRelease();
     }
 
     static boolean reserved(String name) {
@@ -53,24 +55,22 @@ final class VersionHistory {
             || (name.length() >= 2 && name.charAt(0) == 'v' && name.charAt(1) >= '0' && name.charAt(1) <= '9');
     }
 
-    static boolean hasAnnotatedRelease(List<GitTag> tags, String head) {
-        return tags.stream().anyMatch(tag -> tag.annotated() && tag.commit().equals(head)
-            && RELEASE.matcher(tag.name()).matches());
+    boolean hasExactRelease() {
+        return exactRelease != null;
     }
 
     String buildVersion(String branch, String head) {
-        String exact = exactVersion();
         if (branch == null) {
-            if (exact != null) {
+            if (hasExactRelease()) {
                 validateBranchIndependentTransitions();
-                return exact;
+                return exactRelease;
             }
             throw new GradleException("Cannot calculate project version from a detached HEAD. "
                 + "Set referenceBranch to a local branch whose first-parent history contains HEAD.");
         }
-        State state = branchState(branch);
-        if (exact != null) {
-            return exact;
+        State state = branchState(branch, !hasExactRelease());
+        if (hasExactRelease()) {
+            return exactRelease;
         }
         int distance = tip - state.anchor();
         return switch (state.stage()) {
@@ -80,7 +80,7 @@ final class VersionHistory {
         };
     }
 
-    private String exactVersion() {
+    private String selectExactRelease() {
         Events atHead = events.get(tip);
         if (atHead == null) {
             return null;
@@ -108,10 +108,10 @@ final class VersionHistory {
     }
 
     String inheritedCore(String line) {
-        return branchState(line).core().toString();
+        return branchState(line, true).core().toString();
     }
 
-    private State branchState(String line) {
+    private State branchState(String line, boolean requireAnchor) {
         boolean main = line.equals("main");
         State state = INITIAL;
         boolean ownLine = main;
@@ -124,21 +124,22 @@ final class VersionHistory {
             }
 
             boolean maintenance = matchingLine && !main;
-            for (VersionTag anchor : event.orderedAnchors()) {
+            List<VersionTag> anchors = event.orderedAnchors();
+            for (VersionTag anchor : anchors) {
                 state = transition(state, anchor, position, !maintenance);
             }
 
             // Before the maintenance line starts, inherited commits use the main lifecycle.
-            ownLine |= matchingLine;
             VersionTag finalTag = event.tags.get(Kind.FINAL);
+            ownLine |= matchingLine && (!anchors.isEmpty() || finalTag != null);
             if (finalTag != null && (maintenance || !event.tags.containsKey(Kind.CUT))) {
                 validateFinalCore(state, finalTag);
                 state = new State(finalTag.core().next(maintenance),
                     maintenance ? Stage.CANDIDATE : Stage.DEV, position);
             }
         }
-        if (!ownLine) {
-            throw new GradleException("Release line '" + line + "' has no matching version anchor or release tag.");
+        if (requireAnchor && !ownLine) {
+            throw new GradleException("Release line '" + line + "' has no matching lifecycle anchor or final tag.");
         }
         return state;
     }
