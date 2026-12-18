@@ -23,6 +23,7 @@ import java.util.zip.ZipFile;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -93,6 +94,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         assertEquals(List.of("root=2.0.0-rc.0", "child=2.0.0-rc.0", "2.0.0-rc.0"),
             runner.build().getOutput().lines().toList());
         try (var jar = new ZipFile(System.getProperty("takt.artifact.jar"))) {
+            assertNotNull(jar.getEntry("META-INF/LICENSE"), "The distributed plugin JAR must include its license");
             assertEquals(List.of("META-INF/gradle-plugins/com.blackbuild.takt.version.properties"),
                 jar.stream().map(entry -> entry.getName())
                     .filter(name -> name.startsWith("META-INF/gradle-plugins/") && name.endsWith(".properties"))

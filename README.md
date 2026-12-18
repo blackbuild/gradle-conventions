@@ -21,3 +21,8 @@ and the proposed [first multi-Groovy convention-plugin seam](docs/adr/0002-first
 and [credentials-free project-version convention seam](docs/adr/0003-credentials-free-project-version-convention.md).
 
 The [project-version convention admission brief](docs/version-plugin-production-admission.md) records the selected Takt identity and the remaining production admission work.
+
+## License
+
+Takt is licensed under the [Apache License, Version 2.0](LICENSE). The simplicity-review skill retains its
+[MIT license and attribution](.agents/skills/simplicity-review/LICENSE.txt).
