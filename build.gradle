@@ -1,9 +1,13 @@
 plugins {
     id "java-gradle-plugin"
+    id "com.gradle.plugin-publish" version "2.2.1"
 }
 
 group = "com.blackbuild.takt"
 version = "0.0.0-SNAPSHOT"
+description = "Takt for Gradle provides opinionated Gradle convention plugins for the maintainer's projects."
+
+def sourceRepository = "https://github.com/blackbuild/gradle-conventions"
 
 repositories {
     mavenCentral()
@@ -17,6 +21,12 @@ java {
 
 tasks.withType(JavaCompile).configureEach {
     options.release = 17
+}
+
+tasks.withType(Jar).configureEach {
+    from(layout.projectDirectory.file("LICENSE")) {
+        into("META-INF")
+    }
 }
 
 dependencies {
@@ -39,6 +49,16 @@ tasks.withType(Test).configureEach {
     inputs.file(gitAudit).withPathSensitivity(PathSensitivity.RELATIVE)
     environment("VERSION_FIXTURE_BASE_PATH", fixturePath)
     environment("PATH", gitAudit.parentFile.absolutePath + File.pathSeparator + fixturePath)
+
+    def implementationJar = tasks.named("jar", Jar).flatMap { it.archiveFile }
+    def implementationPom = layout.buildDirectory.file("publications/pluginMaven/pom-default.xml")
+    def markerPom = layout.buildDirectory.file("publications/projectVersionPluginMarkerMaven/pom-default.xml")
+    dependsOn("generatePomFileForPluginMavenPublication", "generatePomFileForProjectVersionPluginMarkerMavenPublication")
+    inputs.files(implementationJar, implementationPom, markerPom).withPathSensitivity(PathSensitivity.NONE)
+    systemProperty("takt.artifact.version", project.version.toString())
+    systemProperty("takt.artifact.jar", implementationJar.get().asFile)
+    systemProperty("takt.artifact.pom", implementationPom.get().asFile)
+    systemProperty("takt.artifact.marker", markerPom.get().asFile)
 }
 
 tasks.named("test", Test) {
@@ -68,10 +88,34 @@ tasks.named("check") {
 }
 
 gradlePlugin {
+    website = sourceRepository
+    vcsUrl = sourceRepository
     plugins {
-        tracer {
-            id = "com.blackbuild.takt.tracer"
-            implementationClass = "com.blackbuild.takt.tracer.ConventionTracerPlugin"
+        projectVersion {
+            id = "com.blackbuild.takt.version"
+            implementationClass = "com.blackbuild.takt.version.ProjectVersionConventionPlugin"
+            displayName = "Takt Project Version"
+            description = "Calculates a shared Gradle project version from local Git history."
+            tags.set(["versioning", "git"])
+        }
+    }
+}
+
+publishing.publications.withType(MavenPublication).configureEach {
+    if (name == "pluginMaven") {
+        pom {
+            name = "Takt for Gradle"
+            description = project.description
+            url = sourceRepository
+            scm {
+                url = sourceRepository
+            }
+            licenses {
+                license {
+                    name = "Apache License, Version 2.0"
+                    url = "https://www.apache.org/licenses/LICENSE-2.0"
+                }
+            }
         }
     }
 }

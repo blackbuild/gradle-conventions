@@ -42,6 +42,6 @@ class ConventionTracerPluginFunctionalTest {
         return GradleRunner.create()
             .withProjectDir(projectDirectory.toFile())
             .withPluginClasspath()
-            .withArguments("verifyConventionTracer", "--configuration-cache");
+            .withArguments("verifyConventionTracer", "--configuration-cache", "--offline");
     }
 }

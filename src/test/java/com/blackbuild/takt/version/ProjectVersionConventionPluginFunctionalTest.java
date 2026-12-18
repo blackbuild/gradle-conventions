@@ -19,9 +19,11 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipFile;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -62,6 +64,50 @@ class ProjectVersionConventionPluginFunctionalTest {
     private Map<String, String> auditedEnvironment;
 
     @Test
+    void resolvesTheVersionPluginThroughItsGeneratedMarker() throws Exception {
+        String version = System.getProperty("takt.artifact.version");
+        writeMultiProjectFixture();
+        Path repository = projectDirectory.resolve(".gradle/plugin-fixture-repository");
+        Files.createDirectories(repository);
+        Path settings = projectDirectory.resolve("settings.gradle");
+        Files.writeString(settings, """
+            pluginManagement { repositories { maven { url = uri('.gradle/plugin-fixture-repository') } } }
+            """ + Files.readString(settings));
+        Path build = projectDirectory.resolve("build.gradle");
+        Files.writeString(build, Files.readString(build).replace(
+            "id 'com.blackbuild.takt.version'", "id 'com.blackbuild.takt.version' version '" + version + "'"));
+        initializeRepository("main");
+        annotate("stage/2.0.0/candidate");
+        annotate("v2.0.0-rc.0");
+
+        var runner = GradleRunner.create().withProjectDir(projectDirectory.toFile())
+            .withArguments("showProjectVersions", "printVersion", "--offline", "--quiet");
+        String marker = "com.blackbuild.takt.version.gradle.plugin";
+        String implementationPath = "com/blackbuild/takt/takt/" + version;
+        stageArtifact(repository, implementationPath, "takt-" + version + ".pom", "pom");
+        stageArtifact(repository, implementationPath, "takt-" + version + ".jar", "jar");
+        String missingMarker = runner.buildAndFail().getOutput();
+        assertTrue(missingMarker.contains("com.blackbuild.takt.version:" + marker + ":" + version), missingMarker);
+
+        stageArtifact(repository, "com/blackbuild/takt/version/" + marker + "/" + version,
+            marker + "-" + version + ".pom", "marker");
+        assertEquals(List.of("root=2.0.0-rc.0", "child=2.0.0-rc.0", "2.0.0-rc.0"),
+            runner.build().getOutput().lines().toList());
+        try (var jar = new ZipFile(System.getProperty("takt.artifact.jar"))) {
+            assertNotNull(jar.getEntry("META-INF/LICENSE"), "The distributed plugin JAR must include its license");
+            assertEquals(List.of("META-INF/gradle-plugins/com.blackbuild.takt.version.properties"),
+                jar.stream().map(entry -> entry.getName())
+                    .filter(name -> name.startsWith("META-INF/gradle-plugins/") && name.endsWith(".properties"))
+                    .toList());
+        }
+    }
+
+    private void stageArtifact(Path repository, String coordinatePath, String fileName, String artifact) throws IOException {
+        Path directory = Files.createDirectories(repository.resolve(coordinatePath));
+        Files.copy(Path.of(System.getProperty("takt.artifact." + artifact)), directory.resolve(fileName));
+    }
+
+    @Test
     void reusesOrdinaryVersionConfigurationUntilGitInputsChange() throws Exception {
         initialize("main");
         var runner = cachedVersionRunner("printVersion");
@@ -92,7 +138,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         writeMultiProjectFixture();
         Files.writeString(projectDirectory.resolve("build.gradle"), """
             plugins {
-                id 'com.blackbuild.takt.test.version' apply false
+                id 'com.blackbuild.takt.version' apply false
             }
 
             def model = { p ->
@@ -109,7 +155,7 @@ class ProjectVersionConventionPluginFunctionalTest {
             def baseline = providers.gradleProperty('fixtureBaseline').present
             def baselineFile = file('.gradle/version-fixture-model.json')
             if (!baseline) {
-                apply plugin: 'com.blackbuild.takt.test.version'
+                apply plugin: 'com.blackbuild.takt.version'
             }
             gradle.projectsEvaluated {
                 if (baseline) {
@@ -1423,7 +1469,7 @@ class ProjectVersionConventionPluginFunctionalTest {
             projectDirectory.resolve("build.gradle"),
             """
                 plugins {
-                    id 'com.blackbuild.takt.test.version'
+                    id 'com.blackbuild.takt.version'
                 }
 
                 tasks.register('showProjectVersions') {

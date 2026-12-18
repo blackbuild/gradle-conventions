@@ -1,8 +1,18 @@
 # Takt for Gradle
 
-Takt is a suite of reusable, tested Gradle convention plugins for related libraries. Its anticipated scope includes multi-Groovy source-set and test-lane conventions; shared testing and compatibility-lane behavior; publishing, signing, release, and deployment conventions; documentation/Javadoc conventions where genuinely common; and small, stable plugin interfaces with repository-specific configuration rather than copied build scripts.
+Takt for Gradle provides opinionated Gradle convention plugins for the maintainer's projects.
 
-The repository has an independent versioning, compatibility-test, changelog, and controlled downstream-upgrade lifecycle. It may be consumed as a normal versioned Gradle dependency.
+## Purpose and collaboration
+
+Takt captures shared defaults for those projects behind small, reusable plugins. Its scope follows the builds it
+governs, with no goal of covering every Gradle organization or release process.
+
+Use outside those projects is welcome. Contributions and feature requests are evaluated against Takt's purpose.
+A request carries no commitment to accept it or extend compatibility. Compatibility evidence covers the
+Gradle and Java versions exercised for the maintainer's projects.
+
+Each consuming repository decides whether and when to adopt Takt and owns its local workflows, credentials,
+registries, and publication decisions.
 
 Governance policy and agent-skill synchronization belongs in [blackbuild/engineering-baseline](https://github.com/blackbuild/engineering-baseline). This repository may use versioned reusable GitHub workflows where appropriate, but workflow reuse does not move governance ownership here.
 
@@ -11,3 +21,8 @@ and the proposed [first multi-Groovy convention-plugin seam](docs/adr/0002-first
 and [credentials-free project-version convention seam](docs/adr/0003-credentials-free-project-version-convention.md).
 
 The [project-version convention admission brief](docs/version-plugin-production-admission.md) records the selected Takt identity and the remaining production admission work.
+
+## License
+
+Takt is licensed under the [Apache License, Version 2.0](LICENSE). The simplicity-review skill retains its
+[MIT license and attribution](.agents/skills/simplicity-review/LICENSE.txt).
