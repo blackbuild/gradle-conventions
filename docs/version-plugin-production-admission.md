@@ -1,7 +1,15 @@
 # Version convention production admission
 
 Decision brief for Gradle Conventions Hive, 2026-12-17. The maintainer selected Takt for the suite.
-Distribution, the first suite release version, and production marker admission remain open.
+The Gradle Plugin Portal is the sole selected distribution target. The first suite release version and
+publication authority remain open. The maintainer selected Apache License 2.0 for Takt.
+
+The Portal publishing plugin uses Gradle's Maven Publish plugin to generate marker and implementation
+metadata for the Portal upload. A separate Maven deployment is unnecessary. See the
+[Gradle Plugin Portal publishing guide](https://plugins.gradle.org/docs/publish-plugin).
+
+Use the [README](../README.md) opening description for the Portal project summary. Describe the version plugin
+itself as calculating a shared Gradle project version from local Git history.
 
 ## Delivered calculator and evidence
 
@@ -30,13 +38,14 @@ supersedes earlier task and input proposals in [ADR 0003](adr/0003-credentials-f
 
 The [single-project build](../settings.gradle) is named `takt`. Its [build script](../build.gradle)
 applies `java-gradle-plugin`, sets group `com.blackbuild.takt` and version `0.0.0-SNAPSHOT`,
-and uses Maven Central for the build's test dependencies. The only Gradle plugin declaration generates the
-descriptor for `com.blackbuild.takt.tracer`, implemented by `ConventionTracerPlugin`.
-The calculator's [test-only descriptor](../src/test/plugin-resources/META-INF/gradle-plugins/com.blackbuild.takt.test.version.properties)
-is added by `pluginUnderTestMetadata` for TestKit's `withPluginClasspath()`. Its ID is
-`com.blackbuild.takt.test.version` and its target is
-`com.blackbuild.takt.version.ProjectVersionConventionPlugin`. The build has no publishing plugin,
-production calculator descriptor, or Maven plugin marker.
+and uses Maven Central for the build's test dependencies. The Gradle plugin declaration generates the production
+JAR descriptor for `com.blackbuild.takt.version`, implemented by
+`com.blackbuild.takt.version.ProjectVersionConventionPlugin`. The calculator TestKit fixtures apply that ID.
+The [tracer descriptor](../src/test/plugin-resources/META-INF/gradle-plugins/com.blackbuild.takt.tracer.properties)
+is added only to TestKit's classpath by `pluginUnderTestMetadata`. Portal configuration and the generated
+marker POM remain pending. The offline qualification cache needs
+`com.gradle.plugin-publish:com.gradle.plugin-publish.gradle.plugin:2.2.1` and its dependencies before
+the Portal tooling can be qualified with Gradle 9.7.1.
 
 Keep one deep version module in the Takt project and release lifecycle. Its depth comes
 from hiding Git observation and lifecycle-rule complexity behind root application, a shared version value, and

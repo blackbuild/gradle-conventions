@@ -92,7 +92,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         writeMultiProjectFixture();
         Files.writeString(projectDirectory.resolve("build.gradle"), """
             plugins {
-                id 'com.blackbuild.takt.test.version' apply false
+                id 'com.blackbuild.takt.version' apply false
             }
 
             def model = { p ->
@@ -109,7 +109,7 @@ class ProjectVersionConventionPluginFunctionalTest {
             def baseline = providers.gradleProperty('fixtureBaseline').present
             def baselineFile = file('.gradle/version-fixture-model.json')
             if (!baseline) {
-                apply plugin: 'com.blackbuild.takt.test.version'
+                apply plugin: 'com.blackbuild.takt.version'
             }
             gradle.projectsEvaluated {
                 if (baseline) {
@@ -1423,7 +1423,7 @@ class ProjectVersionConventionPluginFunctionalTest {
             projectDirectory.resolve("build.gradle"),
             """
                 plugins {
-                    id 'com.blackbuild.takt.test.version'
+                    id 'com.blackbuild.takt.version'
                 }
 
                 tasks.register('showProjectVersions') {

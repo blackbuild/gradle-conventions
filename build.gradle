@@ -69,9 +69,9 @@ tasks.named("check") {
 
 gradlePlugin {
     plugins {
-        tracer {
-            id = "com.blackbuild.takt.tracer"
-            implementationClass = "com.blackbuild.takt.tracer.ConventionTracerPlugin"
+        projectVersion {
+            id = "com.blackbuild.takt.version"
+            implementationClass = "com.blackbuild.takt.version.ProjectVersionConventionPlugin"
         }
     }
 }
