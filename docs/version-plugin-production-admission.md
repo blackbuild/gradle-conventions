@@ -99,9 +99,9 @@ owner-selected version-assignment integration. Applying it in an adapter require
 
 | Owner | Prerequisite |
 | --- | --- |
-| Takt maintainer | Admit the production marker and approve the exact first suite version and compatibility promise. Own local marker and artifact evidence. Separately authorize delivery of the suite's own release through its owning release process. |
+| Takt maintainer | Review local marker and artifact evidence and approve the exact first suite release version. Separately authorize delivery of the suite's own release through its owning release process. |
 | Engineering Baseline | Own shared release choreography, authorization and credential policy, versioned documentation and Central-resilience policy. |
-| Owning release operators | Obtain explicit publication authority and choose the registry, credential and signing arrangements, release workflow, and any Central-resilience operations under the shared policy. This is separate release work outside calculator admission. |
+| Owning release operators | Obtain explicit authority to publish to the Gradle Plugin Portal. Credential and signing arrangements and the release workflow remain separate release work under the shared policy. |
 | Individual adapter owners | Choose whether and when to adopt. Own local readiness, configuration, workflows, credentials, signing, registries, release guards, rollout and rollback. |
 
 This brief and the local fixture exclude publication, Portal or Central uploads, credentials,
