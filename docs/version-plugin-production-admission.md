@@ -8,8 +8,8 @@ The Portal publishing plugin uses Gradle's Maven Publish plugin to generate mark
 metadata for the Portal upload. A separate Maven deployment is unnecessary. See the
 [Gradle Plugin Portal publishing guide](https://plugins.gradle.org/docs/publish-plugin).
 
-Use the [README](../README.md) opening description for the Portal project summary. Describe the version plugin
-itself as calculating a shared Gradle project version from local Git history.
+The [README](../README.md) opening description is the Portal project summary. The version plugin description
+explains that it calculates a shared Gradle project version from local Git history.
 
 ## Delivered calculator and evidence
 
@@ -32,7 +32,8 @@ supersedes earlier task and input proposals in [ADR 0003](adr/0003-credentials-f
   `validatePlugins`. Its Git audit verifies the read-only command allowlist, zero Git transports, unchanged Git
   and source state, and no sentinel credential exposure. Model and source checks cover the absence of release or
   resolution wiring. Cache fixtures prove reuse, invalidation on relevant Git changes, and fresh dirty checks.
-  These results were obtained through the test harness. The proposed production resolution path needs its own proof.
+  These results were obtained through the original test harness. A separate local fixture exercises the production
+  resolution path.
 
 ## Current packaging and proposed stable interface
 
@@ -42,10 +43,9 @@ and uses Maven Central for the build's test dependencies. The Gradle plugin decl
 JAR descriptor for `com.blackbuild.takt.version`, implemented by
 `com.blackbuild.takt.version.ProjectVersionConventionPlugin`. The calculator TestKit fixtures apply that ID.
 The [tracer descriptor](../src/test/plugin-resources/META-INF/gradle-plugins/com.blackbuild.takt.tracer.properties)
-is added only to TestKit's classpath by `pluginUnderTestMetadata`. Portal configuration and the generated
-marker POM remain pending. The offline qualification cache needs
-`com.gradle.plugin-publish:com.gradle.plugin-publish.gradle.plugin:2.2.1` and its dependencies before
-the Portal tooling can be qualified with Gradle 9.7.1.
+is added only to TestKit's classpath by `pluginUnderTestMetadata`. Plugin Publish 2.2.1 generates the
+marker and implementation POMs. The project and source links use the current GitHub repository pending
+separate rename authority.
 
 Keep one deep version module in the Takt project and release lifecycle. Its depth comes
 from hiding Git observation and lifecycle-rule complexity behind root application, a shared version value, and
@@ -76,27 +76,24 @@ in the intended distribution route. Check the first release version for prior us
 check for adapter task and extension collisions and competing version assignment. The tracer stays internal. The
 artifact fixture should allow only the production version plugin's external marker and detect an accidental tracer marker.
 
-## Next technical admission
+## Local production marker evidence
 
-1. **Production marker fixture.** Start red with a separate root-plus-child Gradle TestKit consumer using
-   `plugins { id 'com.blackbuild.takt.version' version '<exact-version>' }`. Point its `pluginManagement` only at a temporary
-   file-backed Maven layout. Resolve the real production JAR through its marker POM, without TestKit classpath
-   injection, a composite build, or resolution overrides. Prove the same committed root, child and `printVersion`
-   values on the existing Gradle 9.7.1 JDK 17 and 21 lanes. Prove a missing marker fails resolution, keep the full
-   calculator suite green, and run `validatePlugins`.
-2. **Immutable artifact evidence.** Build the actual suite JAR through its normal Gradle entry point with a fixed
-   pre-1.0 fixture version. Generate metadata for that JAR and stage the same bytes in the fixture's temporary
-   layout. Use fixture-only metadata generation and staging, with no publishing task or production publisher.
-   Verify that the marker POM targets the exact suite coordinate. Record source SHA, marker and implementation
-   coordinates, JAR and metadata SHA-256 digests, descriptor target, and clean consumer resolve results.
-   Keep the evidence tied to those bytes, and assign new versions to replacement release bytes. The local
-   layout reserves no remote identity. The public release number remains a maintainer decision.
-3. **First-adopter handoff, separately authorized.** Pin the exact separately authorized release version
-   through the owner-approved plugin repository once it is resolvable. Ask the owner to supply wrapper/JDK readiness,
-   compatible local Git checkout and refs, version and archive/publication-metadata parity, any collisions with
-   existing build logic, and a rollback by reverting the adapter change. ADR 0003 names candidates and their
-   migration constraints. The smallest proof is one owner-selected version-assignment integration.
-   Applying it in an adapter requires that repository's separate decision.
+The root-plus-child TestKit fixture applies `com.blackbuild.takt.version` at the build's local version through
+a temporary file-backed Maven layout. It copies the Gradle-generated POMs and actual JAR into that layout.
+It first verifies missing-marker failure, then resolves the JAR via the marker and checks the committed root,
+child, and `printVersion` values. It supplies no TestKit classpath, composite build, or resolution override.
+The Java 17 and Java 21 test lanes both run this fixture offline.
+
+The local fixture version reserves no remote identity. The first public release version and immutable
+publication remain separate decisions.
+
+## First-adopter handoff
+
+Pin the exact separately authorized release version through the owner-approved plugin repository once it is
+resolvable. Ask the owner to supply wrapper/JDK readiness, compatible local Git checkout and refs, version and
+archive/publication-metadata parity, any collisions with existing build logic, and a rollback by reverting the
+adapter change. ADR 0003 names candidates and their migration constraints. The smallest proof is one
+owner-selected version-assignment integration. Applying it in an adapter requires that repository's separate decision.
 
 ## Decisions and authority still open
 
@@ -107,6 +104,6 @@ artifact fixture should allow only the production version plugin's external mark
 | Owning release operators | Obtain explicit publication authority and choose the registry, credential and signing arrangements, release workflow, and any Central-resilience operations under the shared policy. This is separate release work outside calculator admission. |
 | Individual adapter owners | Choose whether and when to adopt. Own local readiness, configuration, workflows, credentials, signing, registries, release guards, rollout and rollback. |
 
-This brief and the proposed local fixture exclude publication, Plugin Portal and Central interactions, credentials,
+This brief and the local fixture exclude publication, Portal or Central uploads, credentials,
 signing, workflow changes, release or tag mutation, and adopter rollout. The
 [repository context](../CONTEXT.md) and [implementation plan](version-plugin-implementation-plan.md) govern scope.
