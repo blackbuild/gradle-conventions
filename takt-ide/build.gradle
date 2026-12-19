@@ -1,7 +1,8 @@
 plugins {
-    id "java-gradle-plugin"
-    id "maven-publish"
+    id "com.gradle.plugin-publish"
 }
+
+description = "Provides an opt-in task for IDE preparation in a Gradle build."
 
 repositories {
     mavenCentral()
@@ -11,7 +12,7 @@ tasks.named("compileJava", JavaCompile) {
     options.release = 17
 }
 
-tasks.named("jar", Jar) {
+tasks.withType(Jar).configureEach {
     from(rootProject.file("LICENSE")) {
         into("META-INF")
     }
@@ -22,6 +23,23 @@ gradlePlugin {
         ide {
             id = "com.blackbuild.takt.ide"
             implementationClass = "com.blackbuild.takt.ide.PrepareIdePlugin"
+            displayName = "Takt IDE Preparation"
+            description = project.description
+            tags.set(["ide", "build-setup"])
+            compatibility(it) {
+                features {
+                    configurationCache = true
+                }
+            }
+        }
+    }
+}
+
+publishing.publications.withType(MavenPublication).configureEach {
+    if (name == "pluginMaven") {
+        pom {
+            name = "Takt IDE Preparation"
+            description = project.description
         }
     }
 }

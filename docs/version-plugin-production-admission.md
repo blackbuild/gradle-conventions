@@ -1,8 +1,9 @@
-# Version convention production admission
+# Takt production admission
 
-Decision brief for Gradle Conventions Hive, 2026-12-17. The maintainer selected Takt for the suite.
-The Gradle Plugin Portal is the sole selected distribution target. The first suite release version and
-publication authority remain open. The maintainer selected Apache License 2.0 for Takt.
+Decision brief for Gradle Conventions Hive. The maintainer approved Takt 0.1.0 for
+`com.blackbuild.takt.version` and `com.blackbuild.takt.ide`, under Apache License 2.0.
+The Gradle Plugin Portal is the sole distribution target. Publication of both plugins requires separate
+maintainer authorization. The tracer stays in TestKit. Future convention plugins are outside 0.1.0.
 
 The Portal publishing plugin uses Gradle's Maven Publish plugin to generate marker and implementation
 metadata for the Portal upload. A separate Maven deployment is unnecessary. See the
@@ -37,17 +38,18 @@ supersedes earlier task and input proposals in [ADR 0003](adr/0003-credentials-f
   These results were obtained through the original test harness. A separate local fixture exercises the production
   resolution path.
 
-## Current packaging and proposed stable interface
+## 0.1.0 packaging and plugin interfaces
 
-The [single-project build](../settings.gradle) is named `takt`. Its [build script](../build.gradle)
-applies `java-gradle-plugin`, sets group `com.blackbuild.takt` and version `0.0.0-SNAPSHOT`,
-and uses Maven Central for the build's test dependencies. The Gradle plugin declaration generates the production
-JAR descriptor for `com.blackbuild.takt.version`, implemented by
-`com.blackbuild.takt.version.ProjectVersionConventionPlugin`. The calculator TestKit fixtures apply that ID.
+The [root project](../build.gradle) and [IDE module](../takt-ide/build.gradle) both use Plugin Publish 2.2.1.
+Each declares its own Portal listing and uses Gradle-generated marker and implementation publications.
+The suite shares group `com.blackbuild.takt`, version `0.1.0`, and a release cadence.
+The implementation, source, and Javadoc JARs include the Apache 2.0 license, and all four POMs declare it.
+The project and source links use the current GitHub repository pending separate rename authority.
+
+The IDE plugin provides the root-only `prepareIde` task for attaching IDE setup work. Each public plugin can
+be resolved and applied independently.
 The [tracer descriptor](../src/test/plugin-resources/META-INF/gradle-plugins/com.blackbuild.takt.tracer.properties)
-is added only to TestKit's classpath by `pluginUnderTestMetadata`. Plugin Publish 2.2.1 generates the
-marker and implementation POMs. The project and source links use the current GitHub repository pending
-separate rename authority.
+and implementation are available only in the test build.
 
 Keep one deep version module in the Takt project and release lifecycle. Its depth comes
 from hiding Git observation and lifecycle-rule complexity behind root application, a shared version value, and
@@ -63,20 +65,22 @@ interface. [Gradle plugin marker documentation](https://docs.gradle.org/current/
 | --- | --- |
 | Suite and public description | Takt, described as Takt for Gradle |
 | GitHub repository target | `blackbuild/takt` |
-| Suite implementation artifact | `com.blackbuild.takt:takt:<suite-version>` |
+| Version implementation artifact | `com.blackbuild.takt:takt:<suite-version>` |
+| IDE implementation artifact | `com.blackbuild.takt:takt-ide:<suite-version>` |
 | Java package prefix | `com.blackbuild.takt` |
 | Gradle plugin ID prefix | `com.blackbuild.takt.` |
 | Production version plugin ID | `com.blackbuild.takt.version` |
 | Production version plugin marker | `com.blackbuild.takt.version:com.blackbuild.takt.version.gradle.plugin:<suite-version>` |
+| IDE plugin ID | `com.blackbuild.takt.ide` |
+| IDE plugin marker | `com.blackbuild.takt.ide:com.blackbuild.takt.ide.gradle.plugin:<suite-version>` |
 
-The accepted name applies to the whole suite, with one artifact and one release cadence.
+The accepted name applies to the whole suite.
 [ADR 0001](adr/0001-publish-shared-gradle-convention-plugins.md) and ADR 0003 record the basis for suite placement.
 The GitHub repository rename requires separate delivery authority. Existing issue and PR links record historical evidence.
 
-Before publication, confirm control of the plugin namespace, marker coordinate and implementation group and artifact
-in the intended distribution route. Check the first release version for prior use and, before adoption,
-check for adapter task and extension collisions and competing version assignment. The tracer stays internal. The
-artifact fixture should allow only the production version plugin's external marker and detect an accidental tracer marker.
+Before publication, confirm control of both plugin IDs and their marker and implementation coordinates on the
+Gradle Plugin Portal and check that 0.1.0 is available for both. Before adoption, check for adapter task and
+extension collisions and competing version assignment.
 
 ## Local production marker evidence
 
@@ -86,8 +90,14 @@ It first verifies missing-marker failure, then resolves the JAR via the marker a
 child, and `printVersion` values. It supplies no TestKit classpath, composite build, or resolution override.
 The Java 17 and Java 21 test lanes both run this fixture offline.
 
-The local fixture version reserves no remote identity. The first public release version and immutable
-publication remain separate decisions.
+The IDE TestKit fixtures stage the generated IDE marker, implementation POM, and JAR in a separate temporary
+repository and apply the IDE plugin by ID at the suite version. That repository contains only the IDE publication.
+The fixture scripts use the selected Gradle distribution's bundled Groovy. The repository wrapper uses
+Gradle 9.7.1. The IDE fixtures can also run with Gradle 8.14.4 via `-PideTestGradle8Home`.
+
+For credential-free producer verification, use the dry task graph
+`./gradlew --offline --dry-run :publishPlugins :takt-ide:publishPlugins` and inspect the generated artifacts.
+Plugin Publish 2.2.1 requires publishing keys for its `--validate-only` mode.
 
 ## First-adopter handoff
 
@@ -101,7 +111,7 @@ owner-selected version-assignment integration. Applying it in an adapter require
 
 | Owner | Prerequisite |
 | --- | --- |
-| Takt maintainer | Review local marker and artifact evidence and approve the exact first suite release version. Separately authorize delivery of the suite's own release through its owning release process. |
+| Takt maintainer | Review local marker and artifact evidence and separately authorize Portal publication of Takt 0.1.0 through its owning release process. |
 | Engineering Baseline | Own shared release choreography, authorization and credential policy, versioned documentation and Central-resilience policy. |
 | Owning release operators | Obtain explicit authority to publish to the Gradle Plugin Portal. Credential and signing arrangements and the release workflow remain separate release work under the shared policy. |
 | Individual adapter owners | Choose whether and when to adopt. Own local readiness, configuration, workflows, credentials, signing, registries, release guards, rollout and rollback. |

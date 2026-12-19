@@ -23,7 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class PrepareIdePluginFunctionalTest {
 
     private static final String PLUGIN_ID = "com.blackbuild.takt.ide";
-    private static final String PLUGIN_REQUEST = "id '" + PLUGIN_ID + "' version '1.0'";
+    private static final String SUITE_VERSION = System.getProperty("takt.ide.suiteVersion");
+    private static final String PLUGIN_REQUEST = "id '" + PLUGIN_ID + "' version '" + SUITE_VERSION + "'";
 
     @TempDir
     static Path testKitDirectory;
@@ -151,16 +152,15 @@ class PrepareIdePluginFunctionalTest {
 
     @Test
     void publishesTheStandaloneMarkerAndImplementationAtTheSuiteVersion() throws IOException {
-        String suiteVersion = System.getProperty("takt.ide.suiteVersion");
         String implementation = Files.readString(Path.of(System.getProperty("takt.ide.implementationPom")));
         String marker = Files.readString(Path.of(System.getProperty("takt.ide.markerPom")));
 
         assertTrue(implementation.contains("<groupId>com.blackbuild.takt</groupId>"), implementation);
         assertTrue(implementation.contains("<artifactId>takt-ide</artifactId>"), implementation);
-        assertTrue(implementation.contains("<version>" + suiteVersion + "</version>"), implementation);
+        assertTrue(implementation.contains("<version>" + SUITE_VERSION + "</version>"), implementation);
         assertTrue(marker.contains("<groupId>com.blackbuild.takt.ide</groupId>"), marker);
         assertTrue(marker.contains("<artifactId>com.blackbuild.takt.ide.gradle.plugin</artifactId>"), marker);
-        assertTrue(marker.contains("<version>" + suiteVersion + "</version>"), marker);
+        assertTrue(marker.contains("<version>" + SUITE_VERSION + "</version>"), marker);
         assertTrue(marker.contains("<artifactId>takt-ide</artifactId>"), marker);
     }
 
@@ -203,35 +203,16 @@ class PrepareIdePluginFunctionalTest {
     }
 
     private void stageStandalonePlugin() throws IOException {
-        // Stage fixture-only metadata around the real JAR. The repository has no versioning artifacts.
+        // Stage only the IDE publication. The repository has no versioning artifacts.
         Path repository = fixtureDirectory.resolve("plugin-repository");
-        Path implementation = Files.createDirectories(repository.resolve("com/blackbuild/takt/takt-ide/1.0"));
-        Files.copy(Path.of(System.getProperty("takt.ide.jar")), implementation.resolve("takt-ide-1.0.jar"));
-        Files.writeString(implementation.resolve("takt-ide-1.0.pom"), """
-            <project>
-              <modelVersion>4.0.0</modelVersion>
-              <groupId>com.blackbuild.takt</groupId>
-              <artifactId>takt-ide</artifactId>
-              <version>1.0</version>
-            </project>
-            """);
+        Path implementation = Files.createDirectories(repository.resolve("com/blackbuild/takt/takt-ide/" + SUITE_VERSION));
+        Files.copy(Path.of(System.getProperty("takt.ide.jar")),
+            implementation.resolve("takt-ide-" + SUITE_VERSION + ".jar"));
+        Files.copy(Path.of(System.getProperty("takt.ide.implementationPom")),
+            implementation.resolve("takt-ide-" + SUITE_VERSION + ".pom"));
         String marker = PLUGIN_ID + ".gradle.plugin";
-        Path markerDirectory = Files.createDirectories(repository.resolve("com/blackbuild/takt/ide/" + marker + "/1.0"));
-        Files.writeString(markerDirectory.resolve(marker + "-1.0.pom"), """
-            <project>
-              <modelVersion>4.0.0</modelVersion>
-              <groupId>com.blackbuild.takt.ide</groupId>
-              <artifactId>%s</artifactId>
-              <version>1.0</version>
-              <packaging>pom</packaging>
-              <dependencies>
-                <dependency>
-                  <groupId>com.blackbuild.takt</groupId>
-                  <artifactId>takt-ide</artifactId>
-                  <version>1.0</version>
-                </dependency>
-              </dependencies>
-            </project>
-            """.formatted(marker));
+        Path markerDirectory = Files.createDirectories(repository.resolve("com/blackbuild/takt/ide/" + marker + "/" + SUITE_VERSION));
+        Files.copy(Path.of(System.getProperty("takt.ide.markerPom")),
+            markerDirectory.resolve(marker + "-" + SUITE_VERSION + ".pom"));
     }
 }

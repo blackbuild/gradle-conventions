@@ -105,6 +105,8 @@ class ProjectVersionConventionPluginFunctionalTest {
                 jar.stream().map(entry -> entry.getName())
                     .filter(name -> name.startsWith("META-INF/gradle-plugins/") && name.endsWith(".properties"))
                     .toList());
+            assertFalse(jar.stream().anyMatch(entry -> entry.getName().startsWith("com/blackbuild/takt/tracer/")),
+                "The distributed plugin JAR must exclude the test tracer");
         }
     }
 

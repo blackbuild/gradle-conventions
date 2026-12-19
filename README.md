@@ -17,6 +17,13 @@ registries, and publication decisions.
 The version calculator and IDE-preparation plugin are intentionally separate implementation artifacts. They share
 one Takt suite group, version, and release cadence, but applying or resolving one never requires the other.
 
+The Gradle Plugin Portal is the sole distribution target for the two plugins in Takt 0.1.0.
+
+- `com.blackbuild.takt.version` calculates a shared project version from local Git history.
+- `com.blackbuild.takt.ide` provides the opt-in `prepareIde` task for IDE preparation.
+
+The test tracer stays in TestKit. Publication of both plugins requires separate maintainer authorization.
+
 Governance policy and agent-skill synchronization belongs in [blackbuild/engineering-baseline](https://github.com/blackbuild/engineering-baseline). This repository may use versioned reusable GitHub workflows where appropriate, but workflow reuse does not move governance ownership here.
 
 See [ADR 0001: Publish shared Gradle convention plugins](docs/adr/0001-publish-shared-gradle-convention-plugins.md)
