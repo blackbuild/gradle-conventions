@@ -1,6 +1,6 @@
 # Git version lifecycle decision record
 
-Status: maintainer decisions recorded. VERSION-5 implementation still requires fixture admission.
+The maintainer accepted these lifecycle rules for Takt's first release.
 This record updates the lifecycle and query design in [ADR 0003](adr/0003-credentials-free-project-version-convention.md).
 The [implementation plan](version-plugin-implementation-plan.md) controls slice admission.
 
@@ -27,20 +27,47 @@ external qualification, workflows, and adoption.
   Named quality stages are `milestone` and `candidate`. `bump` starts development on a higher core.
   `cut` records a pre-final handoff to the matching maintenance line.
 - Release tags are `vX.Y.Z-m.N`, `vX.Y.Z-rc.N`, or `vX.Y.Z`, with canonical nonnegative stage distances.
-- An optional protected annotated `version-policy/1` tag marks the historical cutover. On histories containing
-  it by first parent, lightweight historical release tags qualify only strictly before it. At the marker and
-  after it, annotation is required. With no marker, annotation is required throughout. Stage anchors always
-  require annotation. Exact-release checks always require the matching annotated release tag.
-- Malformed names, invalid tag types, or incompatible states in the reserved namespaces on the evaluated
-  first-parent history fail with the tag name and violated rule. The namespaces are `stage/`,
-  `version-policy/`, and `v` followed by a digit. Unrelated names and release tags reachable only by a side
-  parent do not affect calculation.
+- The reserved namespaces are `stage/`, `version-policy/`, and `v` followed by a digit. Validate reserved
+  refs on the evaluated first-parent history. Malformed names, invalid tag types, and incompatible states
+  fail with the tag name and violated rule. Unrelated tags and tags on side-parent commits are ignored.
+- The optional `version-policy/1` tag establishes a hard cutover. Its effect is limited to first-parent
+  paths that contain its target. Without it on the evaluated path, validate the full first-parent history
+  under the ordinary rules.
 
 For a branch-derived build, an explicit stage anchor at HEAD selects the stage and core at distance `0`. Adding an anchor or
 promoting the same commit can therefore change its ordinary identity. This is a deliberate transition recorded
 by a protected immutable ref. A final closes the old cycle and anchors the next cycle on its first subsequent
 first-parent commit. Adapters make transition refs visible before builds that are meant to observe them. A pure
 reader of current refs cannot detect a backdated tag or prove what an earlier checkout saw.
+
+## Migrating an existing repository
+
+The adapter owner chooses a cutover commit and protects two annotated tags on it. The policy tag
+`version-policy/1` must peel to a commit and share that commit with exactly one stage anchor.
+
+| Anchor at the marker | Cutover commit | First first-parent descendant |
+| --- | --- | --- |
+| `stage/2.0.0/bump` on `main` | `2.0.0-dev.0+SHA` | `2.0.0-dev.1+SHA` |
+| `stage/2.4.0/cut` on `main` | `2.5.0-dev.0+SHA` | `2.5.0-dev.1+SHA` |
+| The same `stage/2.4.0/cut` on `release/2.4.x` | `2.4.0-rc.0` | `2.4.0-rc.1` |
+
+These are branch-derived versions for clean, untagged builds. A bump starts a main lifecycle. A cut
+also establishes the matching maintenance line and its candidate anchor. The anchor chooses the
+starting core independently of all earlier releases and stages. The marker alone, a stage anchor on
+another commit, or multiple stage anchors on the marker commit fail validation.
+
+Stages and releases strictly before the cutover commit are excluded from lifecycle validation,
+distance, and anchor selection. For example, a historical `v1.0` on an earlier first-parent commit
+can remain in place. All local release tag names still reserve their identities for `canRelease`
+and `buildFinal`, wherever the tag points. The cutover commit itself and subsequent first-parent
+commits use the strict name, annotation, and lifecycle rules. With an active cutover, a reserved ref
+that cannot peel to a commit fails because it cannot be placed relative to the cutover.
+
+`version-policy/1` is the sole cutover marker in unreleased Takt. Consumers apply the existing
+plugin ID and use the same Gradle settings. The adapter owner qualifies the chosen core, tag and
+branch visibility, and downstream versions before adopting, including checking remote and registry
+identity availability. Takt reads the local refs and provides TestKit evidence. The adapter owns
+creating and protecting the tags and rolling out the change under Engineering Baseline's shared policy.
 
 ## Stage and line rules
 
@@ -49,7 +76,9 @@ reader of current refs cannot detect a backdated tag or prove what an earlier ch
   A completed final anchors the **next** cycle. Milestone and RC release tags leave stage distance unchanged.
   An annotated milestone or RC tag must match the first-parent distance from the applicable anchor for
   its own core and stage. This includes implicit maintenance candidate anchors from a cut or matching
-  final. A tag without an applicable anchor keeps its exact identity. At promotion, a milestone tag
+  final. With an active cutover, a prerelease tag requires an applicable anchor at or after the marker.
+  Under the ordinary full-history rules, a tag without an applicable anchor keeps its exact identity.
+  At promotion, a milestone tag
   uses the milestone anchor even if a candidate anchor controls the branch-derived version.
 - For the same core, quality stage progression is forward. `main` may skip milestone. Any supported stage
   anchor can start a strictly higher core from any stage. For example, `stage/2.0.0/candidate` selects
@@ -78,18 +107,17 @@ reader of current refs cannot detect a backdated tag or prove what an earlier ch
   the line. An eligible exact release tag can still identify a tagged build without a matching handoff.
 - Feature and bug branches remain development-only with VERSION-4 lineage, normalized branch suffix, inherited
   core at the uniquely resolved named-line fork, and distance from that fork. Validate reserved tags on the
-  checkout's first-parent history. To qualify a historical release tag for the inherited core, the policy marker
-  must be visible on the first-parent prefix ending at the resolved fork. A marker after the fork can validate
-  feature-local release history without qualifying an inherited lightweight release tag. Validate later
-  anchor transitions starting from the inherited lifecycle state. The feature version retains the fork core.
+  checkout's first-parent history. Calculate the inherited core using the first-parent prefix ending at the
+  fork and the cutover policy visible there. A marker after the fork starts the lifecycle for later tag
+  validation. The inherited core still comes from the named line at the fork.
   Quality requests require a main or compatible maintenance branch context.
 
 ## Checkout context and Gradle surface
 
 On a clean worktree, an eligible annotated release tag at HEAD supplies the exact build version on both named and detached checkouts.
 When several tags represent stages of the same core, final wins over RC, and RC over milestone. Conflicting cores
-or different numbers for the same stage at HEAD fail with the tag names. Stage anchors and lightweight historical
-tags cannot supply an exact identity.
+or different numbers for the same stage at HEAD fail with the tag names. Exact identities come from eligible
+annotated release tags.
 
 With no eligible release tag, a named checkout uses its checked-out branch. A detached checkout requires
 `-PreferenceBranch=<branch>`. The named local branch must have HEAD on its first-parent history. Reject a
@@ -185,28 +213,28 @@ Agree exact outputs across real Git histories through the existing test-only Gra
 red fixture proving the same root and child version as `printVersion --quiet` at a candidate anchor (`rc.0`) and
 its first descendant (`rc.1`). Preserve earlier fixture expectations outside intentional behavior changes.
 Convert the VERSION-4 case that ignores `v9.9.9suffix` to a hard diagnostic and preserve unrelated-tag coverage
-with a name outside the reserved namespaces. Fixtures using lightweight historical finals need the explicit
-cutover or annotated fixture tags.
+with a name outside the reserved namespaces.
 
-### Historical cutover fixtures
+### Hard cutover fixtures
 
-Use real Git tags. A valid marker is the annotated `version-policy/1` tag targeting a commit on the
-evaluated first-parent history. The exact marker ref must peel to a commit before checking reachability.
-Only one Git ref has that name. The repository protects it against moves.
+Use real Git tags and assert both the Git policy diagnostics and the configured Gradle version.
 
 | History | Expected result |
 | --- | --- |
-| Lightweight `v1.2.3` on A, valid marker on its first-parent successor B | B builds as `1.3.0-dev.1+SHA`. The lightweight final qualifies as a historical anchor. |
-| Lightweight release tag at B or a subsequent first-parent commit | Fails and names the release tag and the annotation requirement. Exercise the marker commit and a later commit separately. |
-| Lightweight release tag on the evaluated line with no marker, or with a valid marker only on a merged side parent | Fails and names the release tag. The historical exception applies only when the marker is on the evaluated first-parent history. |
-| Misnamed `version-policy/01` or lightweight `version-policy/1` on the evaluated line, or `version-policy/1` that cannot peel to a commit | Fails and names the invalid marker and its violated rule. |
+| Malformed `v1.0` before a valid marker and bump | Main starts at `2.0.0-dev.0+SHA` and advances to `dev.1`. The same malformed history fails without the marker. |
+| Marker and `stage/2.4.0/cut` after an earlier candidate anchor | Main starts `2.5.0-dev.0+SHA` and maintenance starts `2.4.0-rc.0`. Verify descendants, detached branch references, and exact annotated detached rebuilds. |
+| Historical finals use the new core or a higher core | The explicit bump selects its own core. Preflight still rejects a reused local version. |
+| Invalid tag names or types, missing or competing cutover anchors, backward transitions, or prerelease tags without the right anchor and distance | Fail with a tag-specific diagnostic. Include the marker commit and later commits. |
+| Cutover on a merged side parent, or reserved release and stage tags reachable only by a side parent after cutover | The evaluated line retains its first-parent policy and state. |
+| Feature fork before or at the marker | Use the policy visible on the named-line fork prefix for the inherited core. |
 
 | Slice | Fixture evidence |
 | --- | --- |
-| VERSION-5 | Ordinary stage identity and stdout, same-commit promotion, pre-final cut viewed from both lines, post-final maintenance candidate distance, bump reset and monotonicity, first-parent distance and no reset from prerelease tags, the historical cutover fixture matrix and hard diagnostics. Cover detached rebuild with a local branch context, missing or incompatible refs, and conflicting tags. Assert milestone, RC, and final tag precedence in named and detached checkouts, plus the first untagged successor after a final. |
+| VERSION-5 | Ordinary stage identity and stdout, same-commit promotion, pre-final cut viewed from both lines, post-final maintenance candidate distance, bump reset and monotonicity, first-parent distance and no reset from prerelease tags, and hard diagnostics. Cover detached rebuild with a local branch context, missing or incompatible refs, and conflicting tags. Assert milestone, RC, and final tag precedence in named and detached checkouts, plus the first untagged successor after a final. |
 | VERSION-6 | `canRelease` default and success stdout, the proposal table above, branch-specific RC defaults and overrides, exact RC type and target, and existing identity rejection. |
 | VERSION-7 | Adapter-owned final build on main and maintenance, with uniform versions during configuration. Reject mismatched SHA, line, version or release kind, changed RC evidence, detached final selection, and a used final identity. Verify that a tagged detached rebuild still uses ordinary version selection. |
 | VERSION-8 | Mark tracked and untracked changes, restore the clean identity, and verify root, subproject, and `printVersion` agreement. Cover ordinary milestone and candidate builds, exact tagged builds including detached checkouts, and dirty rejection through both local preflight entry points. |
+| CUTOVER-1 | Replace the VERSION-5 historical tag exception with the hard cutover fixture matrix above. |
 
 Use ADR 0003's read-only and no-network assertions on new paths. Ref visibility, remote uniqueness, and
 qualification belong to adapter evidence during authorized adoption.

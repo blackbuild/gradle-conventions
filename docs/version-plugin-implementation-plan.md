@@ -34,17 +34,18 @@ or workflow orchestration.
 | VERSION-7 | Deferred configuration-time final selection | Separate admission defines the exact input for the adapter preflight handoff and verifies local commit, line, and version consistency | Adapter orchestration, publication, and remote checks |
 | VERSION-8 | Dirty development identity | Tracked and untracked changes add the documented marker without permitting a public identity | Repository-specific clean/publish guards |
 | VERSION-9 | Compatibility and negative-capability hardening | Fixture matrix establishes supported Gradle/JDK evidence, read-only Git allowlist, no network/credentials/release tasks, and configuration-cache behavior where applicable | Consumer rollout and replacing Nebula in any adapter |
+| CUTOVER-1 | Before Takt's first release, use `version-policy/1` to begin the lifecycle at a co-located bump or cut | [Hard cutover fixtures](version-plugin-lifecycle.md#hard-cutover-fixtures) establish floor, collision, and first-parent behavior on Gradle 9.7.1 with Java 17 and 21 | Gradle 8 qualification and independently owned adapter qualification |
 
 Each slice starts red, turns green with the smallest implementation that satisfies its fixture, and is independently
 reviewed against fixed ADR invariants.  A Simplicity review is the default independent axis; findings are considered in
 the change's normal decision process rather than adopted automatically.
 
-## Next admission
+## Adapter qualification
 
-VERSION-4 landed in [#15](https://github.com/blackbuild/gradle-conventions/pull/15). The lifecycle decisions are
-recorded. VERSION-5 implementation waits for review of the revised contract, exact fixture outputs, and admission
-of the first red TestKit case through the existing harness. VERSION-6 follows with the local release preflight and its version output. The initial ScHelm/KlumAST scope does not depend on VERSION-7. Exact-mode work, release status
-reporting, and consumer adoption remain separately admitted.
+The KlumAST owner separately admits and runs the fresh Gradle 9 adapter probe after CUTOVER-1.
+The probe qualifies the adapter's own history, cutover refs, and version outputs. Gradle 8 remains
+unqualified. [Gradle 9 migration readiness](https://github.com/blackbuild/gradle-conventions/issues/4)
+tracks the broader adapter evidence.
 
 ## Proposed stacked-delivery discipline
 
