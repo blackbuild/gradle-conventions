@@ -906,7 +906,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         assertFalse(result.getOutput().contains("root="));
         assertFalse(result.getOutput().contains("child="));
         assertTrue(result.getOutput().contains(
-            "Cannot resolve branch 'Feature/Isolated' to a local main or release line on its first-parent path."
+            "Primary branch must name an existing direct local branch under refs/heads/: 'main'."
         ));
     }
 
@@ -1260,7 +1260,7 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
-    void rejectsInvalidPrimaryBranchPropertiesEvenWithAnExactReleaseTag() throws Exception {
+    void validatesPrimaryBranchSyntaxEvenWithAnExactReleaseTag() throws Exception {
         writeMultiProjectFixture();
         Files.writeString(projectDirectory.resolve("gradle.properties"), "takt.version.primaryBranch=mas\\u0000ter\n");
         initializeRepository("master");
@@ -1277,12 +1277,34 @@ class ProjectVersionConventionPluginFunctionalTest {
         for (String value : List.of("master*", "refs/heads/master", "master~1", "HEAD", "@", "@{-1}", "-master")) {
             assertInvalidPrimaryBranch(value, "literal local branch short name");
         }
-        for (String value : List.of("missing", "Master", "tag-only", "origin/remote-only", "integration")) {
-            assertInvalidPrimaryBranch(value, "existing case-sensitive local branch");
-        }
-        assertInvalidPrimaryBranch("alias", "symbolic branch ref");
         assertInvalidPrimaryBranch("release/2.0.x", "maintenance branch");
         assertVersionFailure("literal local branch short name", "takt.version.primaryBranch");
+    }
+
+    @Test
+    void permitsAValidButUnneededPrimaryBranchForAnExactDetachedRebuild() throws Exception {
+        initialize("main");
+        annotate("v2.0.0");
+        git("checkout", "--detach");
+
+        assertVersion("2.0.0", "-Ptakt.version.primaryBranch=master");
+        assertVersion("2.0.0", "-Ptakt.version.primaryBranch=integration/trunk");
+    }
+
+    @Test
+    void rejectsASymbolicPrimaryBranchWhenFeatureCalculationOrReleasePreflightNeedsIt() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/candidate");
+        git("symbolic-ref", "refs/heads/alias", "refs/heads/main");
+        String property = "-Ptakt.version.primaryBranch=alias";
+
+        git("switch", "-c", "feature/alias");
+        git("commit", "--allow-empty", "-m", "Feature calculation requires the primary line");
+        assertVersionFailure("existing direct local branch", "Primary branch", property);
+
+        git("symbolic-ref", "HEAD", "refs/heads/alias");
+        assertVersionFailure("existing direct local branch", "Primary branch", property);
+        assertPreflightFailure("existing direct local branch", property);
     }
 
     @Test
@@ -1310,8 +1332,9 @@ class ProjectVersionConventionPluginFunctionalTest {
         git("branch", "-D", "integration/trunk");
         var before = sourceSnapshot();
         String output = overridden.buildAndFail().getOutput();
-        assertTrue(output.contains("takt.version.primaryBranch must name an existing case-sensitive local branch"), output);
-        assertTrue(output.contains("refs/heads/integration/trunk"), output);
+        assertTrue(output.contains(
+            "Primary branch must name an existing direct local branch under refs/heads/: 'integration/trunk'."
+        ), output);
         assertSourceSnapshot(before);
     }
 

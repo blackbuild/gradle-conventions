@@ -36,17 +36,19 @@ returns, Takt assigns the ordinary version to the root and all subprojects. The 
 plugins applied after Takt can read these versions immediately. Code that needs the explicitly
 selected final version reads it after the adapter calls `versionPolicy.buildFinal(...)`.
 
-An explicit value must name a direct, case-sensitive local branch under `refs/heads/` using its short
-name, such as `master` or `integration/trunk`. Blank values, whitespace, full refs, revision
-expressions, globs, symbolic aliases, and `release/<major>.<minor>.x` names fail during configuration
-with a diagnostic naming the property. Ref lookup is limited to the local branch namespace.
-When the property is omitted, the default keeps the existing behavior, including maintenance builds
-with only their maintenance ref available locally.
+An explicit value must be a case-sensitive literal local-branch short name, such as `master` or
+`integration/trunk`. Blank values, whitespace, full refs, revision expressions, globs, and
+`release/<major>.<minor>.x` names fail during configuration with a diagnostic naming the property.
+When branch-derived calculation or release preflight needs that primary line, Takt additionally requires
+the corresponding direct local branch ref under `refs/heads/`; a symbolic alias, tag, or remote-tracking
+ref cannot satisfy it. Otherwise, such as for an exact annotated detached rebuild, only the property's
+syntax is required. When the property is omitted, the default keeps the existing behavior, including
+maintenance builds with only their maintenance ref available locally.
 
 The selected branch has the primary lifecycle, including the primary RC policy (`requireMainRc`).
 Feature inheritance considers that branch and the eligible local maintenance refs. Named checkouts
 still use the actual checked-out branch. A detached checkout supplies its context separately through
-`referenceBranch` when required. An explicit primary setting is validated even for an exact tagged build.
+`referenceBranch` when required.
 
 ## Tag grammar and timing
 

@@ -56,6 +56,9 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         String branch = checkoutBranch(project, head, tagged);
         String cleanVersion;
         if (branch == null || isLine(branch, primaryBranch)) {
+            if (branch != null && branch.equals(primaryBranch) && !tagged) {
+                requireDirectPrimaryBranch(project, primaryBranch);
+            }
             cleanVersion = history.buildVersion(branch, head);
         } else if (tagged) {
             cleanVersion = history.buildVersion(null, head);
@@ -100,22 +103,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             throw new GradleException(PRIMARY_BRANCH_PROPERTY + " cannot name a maintenance branch: '" + branch + "'.");
         }
 
-        // Include the object ID so a moved primary ref invalidates cached configuration.
-        List<String> refs = gitLines(project, "for-each-ref",
-            "--format=%(refname)%09%(symref)%09%(objecttype)%09%(objectname)", ref);
-        for (String line : refs) {
-            String[] fields = line.split("\\t", -1);
-            if (fields[0].equals(ref)) {
-                if (!fields[1].isEmpty()) {
-                    throw new GradleException(PRIMARY_BRANCH_PROPERTY + " cannot name a symbolic branch ref: '" + ref + "'.");
-                }
-                if (!fields[2].equals("commit")) {
-                    throw new GradleException(PRIMARY_BRANCH_PROPERTY + " must name a branch pointing to a commit: '" + ref + "'.");
-                }
-                return branch;
-            }
-        }
-        throw new GradleException(PRIMARY_BRANCH_PROPERTY + " must name an existing case-sensitive local branch: '" + ref + "'.");
+        return branch;
     }
 
     private String dirtyVersion(String version, String head) {
@@ -151,6 +139,9 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
                 throw new GradleException("canRelease requires " + primaryBranch + " or a maintenance branch. Branch '" + line
                     + "' is development-only.");
             }
+            if (line.equals(primaryBranch)) {
+                requireDirectPrimaryBranch(project, primaryBranch);
+            }
             String request = project.getProviders().gradleProperty("version.stage").getOrElse("final");
             var requireRc = rcPolicy(policy, line, primaryBranch);
             var proposal = history.releaseProposal(line, request);
@@ -167,6 +158,9 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         try {
             if (line == null || !isLine(line, primaryBranch)) {
                 throw new GradleException("Supply the expected " + primaryBranch + " or release/<major>.<minor>.x branch.");
+            }
+            if (line.equals(primaryBranch)) {
+                requireDirectPrimaryBranch(project, primaryBranch);
             }
             String checkedOutLine = namedCheckout(project);
             if (checkedOutLine == null) {
@@ -243,6 +237,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
 
     private String featureVersion(Project project, String branch, String head, List<String> firstParentPath,
                                   List<VersionHistory.GitTag> tags, VersionHistory checkoutHistory, String primaryBranch) {
+        requireDirectPrimaryBranch(project, primaryBranch);
         String normalizedBranch = normalizeBranch(branch);
         List<ForkPoint> candidates = new ArrayList<>();
 
@@ -281,6 +276,17 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         List<String> forkHistory = firstParentPath.subList(forkPoint.distance(), firstParentPath.size());
         return checkoutHistory.inheritedCore(new VersionHistory(forkHistory, tags, primaryBranch), forkPoint.line())
             + "-dev." + normalizedBranch + "." + forkPoint.distance() + "+" + head;
+    }
+
+    private void requireDirectPrimaryBranch(Project project, String primaryBranch) {
+        List<String> refs = gitLines(project, "for-each-ref", "--format=%(refname)%09%(symref)%09%(objecttype)%09%(objectname)",
+            LOCAL_BRANCH_PREFIX + primaryBranch);
+        String[] fields = refs.size() == 1 ? refs.get(0).split("\t", -1) : new String[0];
+        if (fields.length != 4 || !fields[0].equals(LOCAL_BRANCH_PREFIX + primaryBranch)
+            || !fields[1].isEmpty() || !fields[2].equals("commit")) {
+            throw new GradleException("Primary branch must name an existing direct local branch under refs/heads/: '"
+                + primaryBranch + "'.");
+        }
     }
 
     private String normalizeBranch(String branch) {
