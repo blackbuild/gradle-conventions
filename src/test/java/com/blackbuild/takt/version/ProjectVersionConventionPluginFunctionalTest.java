@@ -75,7 +75,11 @@ class ProjectVersionConventionPluginFunctionalTest {
             """ + Files.readString(settings));
         Path build = projectDirectory.resolve("build.gradle");
         Files.writeString(build, Files.readString(build).replace(
-            "id 'com.blackbuild.takt.version'", "id 'com.blackbuild.takt.version' version '" + version + "'"));
+            "id 'com.blackbuild.takt.version'", "id 'com.blackbuild.takt.version' version '" + version + "'") + """
+
+            assert !tasks.names.contains('prepareIde')
+            assert !project(':child').tasks.names.contains('prepareIde')
+            """);
         initializeRepository("main");
         annotate("stage/2.0.0/candidate");
         annotate("v2.0.0-rc.0");

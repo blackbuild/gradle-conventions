@@ -1,0 +1,6 @@
+#!/bin/sh
+
+if [ -n "$TAKT_IDE_GIT_CALLS" ]; then
+    printf '%s\n' "$*" >> "$TAKT_IDE_GIT_CALLS"
+fi
+exit 73
