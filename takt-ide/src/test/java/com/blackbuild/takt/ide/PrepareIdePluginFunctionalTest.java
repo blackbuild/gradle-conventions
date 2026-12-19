@@ -149,6 +149,21 @@ class PrepareIdePluginFunctionalTest {
         assertTrue(output.contains("Apply " + PLUGIN_ID + " to the root project only. It was applied to :child."), output);
     }
 
+    @Test
+    void publishesTheStandaloneMarkerAndImplementationAtTheSuiteVersion() throws IOException {
+        String suiteVersion = System.getProperty("takt.ide.suiteVersion");
+        String implementation = Files.readString(Path.of(System.getProperty("takt.ide.implementationPom")));
+        String marker = Files.readString(Path.of(System.getProperty("takt.ide.markerPom")));
+
+        assertTrue(implementation.contains("<groupId>com.blackbuild.takt</groupId>"), implementation);
+        assertTrue(implementation.contains("<artifactId>takt-ide</artifactId>"), implementation);
+        assertTrue(implementation.contains("<version>" + suiteVersion + "</version>"), implementation);
+        assertTrue(marker.contains("<groupId>com.blackbuild.takt.ide</groupId>"), marker);
+        assertTrue(marker.contains("<artifactId>com.blackbuild.takt.ide.gradle.plugin</artifactId>"), marker);
+        assertTrue(marker.contains("<version>" + suiteVersion + "</version>"), marker);
+        assertTrue(marker.contains("<artifactId>takt-ide</artifactId>"), marker);
+    }
+
     private void verifyGitSentinel(GradleRunner runner, Path gitCalls) throws IOException {
         var environment = new HashMap<>(System.getenv());
         environment.put("TAKT_IDE_GIT_CALLS", gitCalls.toString());

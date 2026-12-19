@@ -14,6 +14,9 @@ Gradle and Java versions exercised for the maintainer's projects.
 Each consuming repository decides whether and when to adopt Takt and owns its local workflows, credentials,
 registries, and publication decisions.
 
+The version calculator and IDE-preparation plugin are intentionally separate implementation artifacts. They share
+one Takt suite group, version, and release cadence, but applying or resolving one never requires the other.
+
 Governance policy and agent-skill synchronization belongs in [blackbuild/engineering-baseline](https://github.com/blackbuild/engineering-baseline). This repository may use versioned reusable GitHub workflows where appropriate, but workflow reuse does not move governance ownership here.
 
 See [ADR 0001: Publish shared Gradle convention plugins](docs/adr/0001-publish-shared-gradle-convention-plugins.md)

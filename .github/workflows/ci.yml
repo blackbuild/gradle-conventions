@@ -33,7 +33,7 @@ jobs:
             ${{ matrix.java == 17 && '21' || '17' }}
             ${{ matrix.java }}
       - run: >-
-          ./gradlew --no-daemon check validatePlugins
+          ./gradlew --no-daemon check validatePlugins :takt-ide:check :takt-ide:validatePlugins
           -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64,JAVA_HOME_21_X64
         env:
           # Background Git maintenance can race TestKit fixture snapshots.

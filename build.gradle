@@ -7,6 +7,11 @@ group = "com.blackbuild.takt"
 version = "0.0.0-SNAPSHOT"
 description = "Takt for Gradle provides opinionated Gradle convention plugins for the maintainer's projects."
 
+allprojects {
+    group = rootProject.group
+    version = rootProject.version
+}
+
 def sourceRepository = "https://github.com/blackbuild/gradle-conventions"
 
 repositories {

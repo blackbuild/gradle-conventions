@@ -1,5 +1,6 @@
 plugins {
     id "java-gradle-plugin"
+    id "maven-publish"
 }
 
 repositories {
@@ -39,8 +40,14 @@ tasks.named("test", Test) {
     environment("PATH", gitSentinel.asFile.parent + File.pathSeparator + providers.environmentVariable("PATH").get())
 
     def pluginJar = tasks.named("jar", Jar).flatMap { it.archiveFile }
-    inputs.file(pluginJar).withPathSensitivity(PathSensitivity.NONE)
+    def implementationPom = layout.buildDirectory.file("publications/pluginMaven/pom-default.xml")
+    def markerPom = layout.buildDirectory.file("publications/idePluginMarkerMaven/pom-default.xml")
+    dependsOn("generatePomFileForPluginMavenPublication", "generatePomFileForIdePluginMarkerMavenPublication")
+    inputs.files(pluginJar, implementationPom, markerPom).withPathSensitivity(PathSensitivity.NONE)
     systemProperty("takt.ide.jar", pluginJar.get().asFile)
+    systemProperty("takt.ide.suiteVersion", rootProject.version.toString())
+    systemProperty("takt.ide.implementationPom", implementationPom.get().asFile)
+    systemProperty("takt.ide.markerPom", markerPom.get().asFile)
     def gradle8Home = providers.gradleProperty("ideTestGradle8Home").orNull
     if (gradle8Home != null) {
         systemProperty("takt.ide.gradle8Home", gradle8Home)
