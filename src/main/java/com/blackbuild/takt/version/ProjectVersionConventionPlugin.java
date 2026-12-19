@@ -118,8 +118,10 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
     private void rejectNebulaRelease(Project project) {
         for (String id : NEBULA_RELEASE_PLUGIN_IDS) {
             project.getPluginManager().withPlugin(id, plugin -> {
-                throw new GradleException("Takt cannot be used with Nebula Release ('" + plugin.getId()
-                    + "') applied to project '" + project.getPath() + "'. "
+                String detectedId = plugin.getId();
+                String alias = detectedId.equals("com.netflix.nebula.release") ? ", alias 'nebula.release'" : "";
+                throw new GradleException("'com.blackbuild.takt.version' cannot be used with Nebula Release ('"
+                    + detectedId + "'" + alias + ") applied to project '" + project.getPath() + "'. "
                     + "Remove the Nebula Release plugin when adopting Takt.");
             });
     }
