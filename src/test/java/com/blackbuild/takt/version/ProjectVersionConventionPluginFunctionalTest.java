@@ -213,15 +213,17 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @ParameterizedTest
-    @CsvSource({
-        "com.netflix.nebula.release, true, :",
-        "com.netflix.nebula.release, false, :",
-        "nebula.release, true, :",
-        "com.netflix.nebula.release-base, false, :",
-        "com.netflix.nebula.release, false, :child"
-    })
-    void rejectsNebulaReleaseEvenWhenVersionsAgree(String nebulaId, boolean nebulaFirst, String projectPath)
-        throws Exception {
+    @CsvSource(value = {
+        "com.netflix.nebula.release | true | : | ('com.netflix.nebula.release', alias 'nebula.release')",
+        "com.netflix.nebula.release | false | : | ('com.netflix.nebula.release', alias 'nebula.release')",
+        "nebula.release | true | : | ('nebula.release')",
+        "nebula.release | false | : | ('nebula.release')",
+        "com.netflix.nebula.release-base | false | : | ('com.netflix.nebula.release-base')",
+        "com.netflix.nebula.release | false | :child | ('com.netflix.nebula.release', alias 'nebula.release')"
+    }, delimiter = '|')
+    void rejectsNebulaReleaseEvenWhenVersionsAgree(
+        String nebulaId, boolean nebulaFirst, String projectPath, String expectedNebulaIds
+    ) throws Exception {
         writeMultiProjectFixture();
         // Model the published IDs and an equal version without resolving or running Nebula release logic.
         Path scripts = Files.createDirectories(projectDirectory.resolve("buildSrc/src/main/groovy"));
@@ -230,12 +232,14 @@ class ProjectVersionConventionPluginFunctionalTest {
 
         String applyTakt = "apply plugin: 'com.blackbuild.takt.version'\n";
         String applyNebula = "apply plugin: '" + nebulaId + "'\n";
+        String consumeVersion = "println \"consumed-version=${project.version}\"\n";
         String rootPlugins = "plugins { id 'com.blackbuild.takt.version' apply false }\n";
         if (projectPath.equals(":child")) {
             rootPlugins += applyTakt;
-            Files.writeString(projectDirectory.resolve("child/build.gradle"), applyNebula);
+            Files.writeString(projectDirectory.resolve("child/build.gradle"), applyNebula + consumeVersion);
         } else {
             rootPlugins += nebulaFirst ? applyNebula + applyTakt : applyTakt + applyNebula;
+            rootPlugins += consumeVersion;
         }
         Files.writeString(projectDirectory.resolve("build.gradle"), rootPlugins);
         initializeRepository("main");
@@ -243,9 +247,10 @@ class ProjectVersionConventionPluginFunctionalTest {
 
         String output = GradleRunner.create().withProjectDir(projectDirectory.toFile()).withPluginClasspath()
             .withArguments("help", "--offline", "--quiet").buildAndFail().getOutput();
-        assertTrue(output.contains("Takt cannot be used with Nebula Release ('" + nebulaId
-            + "') applied to project '" + projectPath + "'."), output);
+        assertTrue(output.contains("'com.blackbuild.takt.version' cannot be used with Nebula Release "
+            + expectedNebulaIds + " applied to project '" + projectPath + "'."), output);
         assertTrue(output.contains("Remove the Nebula Release plugin when adopting Takt"), output);
+        assertFalse(output.contains("consumed-version="), output);
     }
 
     @Test
