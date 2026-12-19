@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "com.blackbuild.takt"
-version = "0.0.0-SNAPSHOT"
+version = "0.1.0"
 description = "Takt for Gradle provides opinionated Gradle convention plugins for the maintainer's projects."
 
 allprojects {
@@ -13,6 +13,30 @@ allprojects {
 }
 
 def sourceRepository = "https://github.com/blackbuild/gradle-conventions"
+
+configure([rootProject, project(":takt-ide")]) {
+    pluginManager.withPlugin("com.gradle.plugin-publish") {
+        gradlePlugin {
+            website = sourceRepository
+            vcsUrl = sourceRepository
+        }
+
+        publishing.publications.withType(MavenPublication).configureEach {
+            pom {
+                url = sourceRepository
+                scm {
+                    url = sourceRepository
+                }
+                licenses {
+                    license {
+                        name = "Apache License, Version 2.0"
+                        url = "https://www.apache.org/licenses/LICENSE-2.0"
+                    }
+                }
+            }
+        }
+    }
+}
 
 repositories {
     mavenCentral()
@@ -73,7 +97,7 @@ tasks.named("test", Test) {
 }
 
 tasks.named("pluginUnderTestMetadata") {
-    pluginClasspath.from(layout.projectDirectory.dir("src/test/plugin-resources"))
+    pluginClasspath.from(sourceSets.test.output.classesDirs, layout.projectDirectory.dir("src/test/plugin-resources"))
 }
 
 def testOnJava17 = tasks.register("testOnJava17", Test) {
@@ -93,8 +117,6 @@ tasks.named("check") {
 }
 
 gradlePlugin {
-    website = sourceRepository
-    vcsUrl = sourceRepository
     plugins {
         projectVersion {
             id = "com.blackbuild.takt.version"
@@ -102,6 +124,11 @@ gradlePlugin {
             displayName = "Takt Project Version"
             description = "Calculates a shared Gradle project version from local Git history."
             tags.set(["versioning", "git"])
+            compatibility(it) {
+                features {
+                    configurationCache = true
+                }
+            }
         }
     }
 }
@@ -111,16 +138,6 @@ publishing.publications.withType(MavenPublication).configureEach {
         pom {
             name = "Takt for Gradle"
             description = project.description
-            url = sourceRepository
-            scm {
-                url = sourceRepository
-            }
-            licenses {
-                license {
-                    name = "Apache License, Version 2.0"
-                    url = "https://www.apache.org/licenses/LICENSE-2.0"
-                }
-            }
         }
     }
 }
