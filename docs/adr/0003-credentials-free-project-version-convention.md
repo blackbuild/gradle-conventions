@@ -45,8 +45,8 @@ The 19.0.6 implementation was inspected at upstream commit
 which is both the `v19.0.6` tag target and the full change recorded in the published artifact manifest. The older 17.1.0
 dependency used by jenkins-groovy-lib-utils is pinned by upstream tag
 [`f6791d1`](https://github.com/nebula-plugins/nebula-release-plugin/commit/f6791d1e9886d42c690c73279de784eddcdedf5e).
-The proposed contract below retains only behavior evidenced in those four consumers and the explicitly bounded
-Agronomist adoption candidate below; it is not a compatibility wrapper for either Nebula version.
+The proposed contract below retains only behavior evidenced in those four consumers. It is not a compatibility wrapper
+for either Nebula version.
 
 Tracker state was also refreshed. Gradle Conventions #8 is open and owns this design. KlumAST
 [#488](https://github.com/klum-dsl/klum-ast/issues/488) and KlumCast
@@ -64,22 +64,7 @@ release contract. These states do not authorize implementation or rollout.
 | AnnoDocimal | Root `project.version` and every publication must equal exact `-Prelease.version` for a protected run; the same value feeds local consumer and rehearsal evidence. | Publication, public proof, and repository-owned documentation gates precede manual creation of the annotated `v<version>` tag and GitHub Release. | Most ordinary CI jobs use the shallow checkout default; the Sonar job and protected release use full history. Protected guards reject malformed or mismatched identity, dirty/composite state, non-current source, used public identity, and missing authorization. |
 | jenkins-groovy-lib-utils | Nebula supplies the project version and that value becomes artifact/plugin-marker metadata. No source or tracker evidence asserts a particular development-version string. | The repository has annotated final and RC tags, but its inspected source contains no release workflow or current runbook defining who creates them or when. | CI uses the checkout action's shallow default and simply runs `build`. It therefore tolerates Nebula calculating from incomplete local history; that is evidence of permissiveness, not evidence that the resulting shallow-clone version is correct. |
 
-### Potential adopter: Agronomist
-
-[Agronomist PR #203](https://github.com/blackbuild/agronomist/pull/203), at
-[`8c571a0`](https://github.com/blackbuild/agronomist/commit/8c571a0e789199c4335ab707f70b5714b723c91f), is a deliberately
-local provisional version-provider seam. It assigns every Gradle project
-`0.1.0-dev.<all-reachable-commit-count>.<12-character-sha>[.dirty]`, exposes its value/revision/publishable fields to
-Agronomist build logic, and projects the value into artifact names, staged Helm metadata, Jib's default image tag, and a
-CLI version string. It does not inspect branches or tags, traverse first parents, provide release candidates, or offer a
-handover query. Its `jib` task rejects a dirty remote-image push; local image tar creation remains permitted.
-
-That makes it a potential adapter, not evidence that the shared convention must retain Agronomist's hard-coded initial
-base, all-history distance, image/Helm wiring, Jib task selection, or map-shaped provider. The reusable seam can replace
-only Git observation and the version identity. Agronomist retains its output projection and its own dirty-image guard.
-
-Across the four existing consumers and the bounded Agronomist candidate, the supported shared need is smaller than
-Nebula Release:
+The four existing consumers share these requirements:
 
 - one version is propagated through a multi-project build and into produced metadata;
 - an explicit exact RC/final version can override development inference;
@@ -310,7 +295,6 @@ Adapter migration is deliberately not transparent:
 | KlumCast | Replace version assignment only after the owner replaces Nebula `candidate`/`final` tag-and-push use with an explicitly authorized local mechanism. Keep all release tasks and guards local. Change shallow ordinary CI to full history. |
 | AnnoDocimal | Preserve protected `release.version` mapping and every publication/rehearsal guard. Change shallow ordinary CI to full history before removing Nebula. |
 | jenkins-groovy-lib-utils | First establish a repository-owned release contract and verify whether any unpublished consumer depends on Nebula 17 task names or inferred strings. Change shallow CI to full history. Do not infer release authority from existing tags. |
-| Agronomist | Replace its local root version provider only after owner-local proof that the branch-aware development output remains suitable for Gradle artifacts, Helm charts, and Jib image metadata. Retain its dirty-source marking and Jib push guard as Agronomist-specific adapters; this convention neither publishes an image nor governs Helm. |
 
 Each adapter pins an exact convention-suite version, proves its publication/archive metadata parity locally, and removes
 Nebula only in the same green adapter change. Reverting that adapter commit is the rollback path. Each rollout remains a

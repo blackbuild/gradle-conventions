@@ -26,3 +26,6 @@ The [project-version convention admission brief](docs/version-plugin-production-
 
 Takt is licensed under the [Apache License, Version 2.0](LICENSE). The simplicity-review skill retains its
 [MIT license and attribution](.agents/skills/simplicity-review/LICENSE.txt).
+
+The code-review, codebase-design, TDD, and work-orchestrator skill directories under `.agents/skills/`, including
+their reference files, contain material from KlumAST covered by the [KlumAST MIT notice](docs/licenses/klum-ast-MIT.txt).
