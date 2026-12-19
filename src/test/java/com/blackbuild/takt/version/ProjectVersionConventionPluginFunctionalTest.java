@@ -1995,9 +1995,9 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     private String git(String... arguments) throws IOException, InterruptedException {
-        String[] command = new String[arguments.length + 1];
-        command[0] = "git";
-        System.arraycopy(arguments, 0, command, 1, arguments.length);
+        // Keep background maintenance from changing fixture files during source snapshots.
+        var command = new ArrayList<>(List.of("git", "-c", "maintenance.auto=false"));
+        command.addAll(List.of(arguments));
 
         Process process = new ProcessBuilder(command)
             .directory(projectDirectory.toFile())
