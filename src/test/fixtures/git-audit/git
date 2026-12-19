@@ -46,13 +46,17 @@ allow_git() {
       [ "$#" -eq 3 ] && [ "$2" = --quiet ] && [ "$3" = HEAD ] ;;
     show-ref)
       [ "$#" -eq 5 ] && [ "$2" = --verify ] && [ "$3" = --quiet ] && [ "$4" = -- ] && branch_ref "$5" ;;
+    check-ref-format)
+      [ "$#" -eq 2 ] && case "$2" in refs/heads/*) return 0 ;; *) return 1 ;; esac ;;
     merge-base)
       [ "$#" -eq 4 ] && [ "$2" = --all ] && [ "$4" = HEAD ] && branch_ref "$3" ;;
     for-each-ref)
       { [ "$#" -eq 3 ] && [ "$3" = refs/tags/ ] &&
         [ "$2" = '--format=%(refname)%09%(objecttype)%09%(objectname)%09%(*objecttype)%09%(*objectname)' ]; } ||
+      { [ "$#" -eq 3 ] && [ "$2" = '--format=%(refname)%09%(symref)%09%(objecttype)%09%(objectname)' ] &&
+        branch_ref "$3"; } ||
       { [ "$#" -eq 4 ] && [ "$2" = '--format=%(refname)' ] &&
-        [ "$3" = refs/heads/main ] && [ "$4" = refs/heads/release/ ]; } ;;
+        branch_ref "$3" && [ "$4" = refs/heads/release/ ]; } ;;
     *) return 1 ;;
   esac
 }

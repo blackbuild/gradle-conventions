@@ -19,12 +19,14 @@ is closed. [Gradle 9 migration-readiness issue #4](https://github.com/blackbuild
 governs adapter readiness. The [lifecycle record](version-plugin-lifecycle.md) gives the implemented rules and
 supersedes earlier task and input proposals in [ADR 0003](adr/0003-credentials-free-project-version-convention.md).
 
-- The root-applied plugin assigns one `project.version` to the root and all subprojects. Local Git first-parent
+- During application, the root-applied plugin assigns one `project.version` to the root and all subprojects. The
+  [primary branch property](version-plugin-lifecycle.md#selecting-the-primary-branch) defaults to `main`. Local Git first-parent
   history, branch context, stage anchors, and release tags select the identity. Dirty trees get a development
   identity. An eligible clean tagged checkout can rebuild detached. Untagged detached builds require a validated
   local `referenceBranch`. Incomplete or invalid Git inputs fail closed.
 - The Gradle interface includes `printVersion --quiet`, local `canRelease --quiet` with optional `version.stage`,
-  and the root `versionPolicy` extension. `requireMainRc` defaults to true and `requireMaintenanceRc` to false. An adapter can call
+  and the root `versionPolicy` extension. `requireMainRc` defaults to true on the configured primary branch and
+  `requireMaintenanceRc` defaults to false. An adapter can call
   `versionPolicy.buildFinal(commit, line, version)` once during root configuration, after setting policy and before
   consuming the final version. Both final selection and preflight
   revalidate local evidence and reject dirty state. `canRelease` success describes a local proposal.

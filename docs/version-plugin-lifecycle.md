@@ -12,7 +12,7 @@ Development identities contain `+<full SHA>`. Milestone, RC, and final identitie
 A released version has an immutable annotated `v<version>` tag pointing to the same commit. Annotation can
 link to qualification evidence. Signing is optional future work.
 
-Protect the first-parent history of `main` and each `release/<major>.<minor>.x` line. Integrations preserve
+Protect the first-parent history of the primary branch and each `release/<major>.<minor>.x` line. Integrations preserve
 the previous named-line tip as first parent. Merging the line into a feature and fast-forwarding that feature
 back into the line violates this repository guardrail. Adapters enforce it.
 
@@ -20,6 +20,35 @@ The shared calculator uses local Git and performs read-only checks. Engineering 
 choreography and authorization policy. Takt owns the calculator and fixture evidence. Adapters
 own clean-source and publication grants, tag creation and verification, remote tag and registry uniqueness,
 external qualification, workflows, and adoption.
+
+## Selecting the primary branch
+
+The primary branch defaults to `main`. This setting selects `master` when committed in the root
+`gradle.properties`.
+
+```properties
+takt.version.primaryBranch=master
+```
+
+For a qualification run, `-Ptakt.version.primaryBranch=master` can override the committed value.
+Takt reads the effective Gradle project property during root plugin application. Before application
+returns, Takt assigns the ordinary version to the root and all subprojects. The root script body and
+plugins applied after Takt can read these versions immediately. Code that needs the explicitly
+selected final version reads it after the adapter calls `versionPolicy.buildFinal(...)`.
+
+An explicit value must be a case-sensitive literal local-branch short name, such as `master` or
+`integration/trunk`. Blank values, whitespace, full refs, revision expressions, globs, and
+`release/<major>.<minor>.x` names fail during configuration with a diagnostic naming the property.
+When branch-derived calculation or release preflight needs that primary line, Takt additionally requires
+the corresponding direct local branch ref under `refs/heads/`; a symbolic alias, tag, or remote-tracking
+ref cannot satisfy it. Otherwise, such as for an exact annotated detached rebuild, only the property's
+syntax is required. When the property is omitted, the default keeps the existing behavior, including
+maintenance builds with only their maintenance ref available locally.
+
+The selected branch has the primary lifecycle, including the primary RC policy (`requireMainRc`).
+Feature inheritance considers that branch and the eligible local maintenance refs. Named checkouts
+still use the actual checked-out branch. A detached checkout supplies its context separately through
+`referenceBranch` when required.
 
 ## Tag grammar and timing
 
@@ -47,11 +76,11 @@ The adapter owner chooses a cutover commit and protects two annotated tags on it
 
 | Anchor at the marker | Cutover commit | First first-parent descendant |
 | --- | --- | --- |
-| `stage/2.0.0/bump` on `main` | `2.0.0-dev.0+SHA` | `2.0.0-dev.1+SHA` |
-| `stage/2.4.0/cut` on `main` | `2.5.0-dev.0+SHA` | `2.5.0-dev.1+SHA` |
+| `stage/2.0.0/bump` on the primary branch | `2.0.0-dev.0+SHA` | `2.0.0-dev.1+SHA` |
+| `stage/2.4.0/cut` on the primary branch | `2.5.0-dev.0+SHA` | `2.5.0-dev.1+SHA` |
 | The same `stage/2.4.0/cut` on `release/2.4.x` | `2.4.0-rc.0` | `2.4.0-rc.1` |
 
-These are branch-derived versions for clean, untagged builds. A bump starts a main lifecycle. A cut
+These are branch-derived versions for clean, untagged builds. A bump starts a primary lifecycle. A cut
 also establishes the matching maintenance line and its candidate anchor. The anchor chooses the
 starting core independently of all earlier releases and stages. The marker alone, a stage anchor on
 another commit, or multiple stage anchors on the marker commit fail validation.
@@ -64,15 +93,16 @@ commits use the strict name, annotation, and lifecycle rules. With an active cut
 that cannot peel to a commit fails because it cannot be placed relative to the cutover.
 
 `version-policy/1` is the sole cutover marker in unreleased Takt. Consumers apply the existing
-plugin ID and use the same Gradle settings. The adapter owner qualifies the chosen core, tag and
-branch visibility, and downstream versions before adopting, including checking remote and registry
-identity availability. Takt reads the local refs and provides TestKit evidence. The adapter owns
+plugin ID and set `takt.version.primaryBranch` if their primary branch has a name other than `main`.
+The adapter owner qualifies the chosen core, visibility of the primary branch and tags, and downstream
+versions before adopting, including checking remote and registry identity availability.
+Takt reads the local refs and provides TestKit evidence. The adapter owns
 creating and protecting the tags and rolling out the change under Engineering Baseline's shared policy.
 
 ## Stage and line rules
 
-- Development counts from repository start, the last final, or a later `bump`. Initial main development starts
-  at `0.1.0-dev.1`. A main final ordinarily advances to the next minor and a maintenance final to the next patch.
+- Development counts from repository start, the last final, or a later `bump`. Initial primary development starts
+  at `0.1.0-dev.1`. A primary final ordinarily advances to the next minor and a maintenance final to the next patch.
   A completed final anchors the **next** cycle. Milestone and RC release tags leave stage distance unchanged.
   An annotated milestone or RC tag must match the first-parent distance from the applicable anchor for
   its own core and stage. This includes implicit maintenance candidate anchors from a cut or matching
@@ -80,7 +110,7 @@ creating and protecting the tags and rolling out the change under Engineering Ba
   Under the ordinary full-history rules, a tag without an applicable anchor keeps its exact identity.
   At promotion, a milestone tag
   uses the milestone anchor even if a candidate anchor controls the branch-derived version.
-- For the same core, quality stage progression is forward. `main` may skip milestone. Any supported stage
+- For the same core, quality stage progression is forward. The primary line may skip milestone. Any supported stage
   anchor can start a strictly higher core from any stage. For example, `stage/2.0.0/candidate` selects
   `2.0.0-rc.0` at HEAD and `2.0.0-rc.1` on its first descendant.
   An explicit `bump` selects development at `2.0.0-dev.0+SHA` and restarts its distance. A maintenance bump is in scope only if it can reuse this rule with the declared
@@ -94,13 +124,14 @@ creating and protecting the tags and rolling out the change under Engineering Ba
   final may coexist at that commit and closes the cycle for descendants. Different cores competing at one
   commit fail.
 - A post-final maintenance cut uses the matching final as its implicit candidate anchor. After `v1.4.0`,
-  the first main descendant is `1.5.0-dev.1+SHA` and the first `release/1.4.x` descendant is
+  the first primary descendant is `1.5.0-dev.1+SHA` and the first `release/1.4.x` descendant is
   `1.4.1-rc.1`. Candidate numbering continues across unpublished commits.
 - A pre-final cut requires an annotated `stage/1.4.0/cut` on the cut commit. It transfers release proposals
   for `1.4.0` to `release/1.4.x`. That line inherits any existing candidate anchor for the core, or starts
-  candidate at distance zero at the cut. At the cut commit, the branch-derived version on `main` starts at
-  `1.5.0-dev.0+SHA` and `main` can no longer release the transferred core. Its first descendant starts at `dev.1`. The branch ref itself has no effect on
-  main version calculation. Adapters enforce release authority, including for historical checkouts that cannot
+  candidate at distance zero at the cut. At the cut commit, the branch-derived version on the primary line starts at
+  `1.5.0-dev.0+SHA` and the primary line can no longer release the transferred core. Its first descendant starts at
+  `dev.1`. The maintenance ref itself has no effect on the primary version calculation.
+  Adapters enforce release authority, including for historical checkouts that cannot
   observe the cut on their first-parent history.
 - A maintenance branch needs a matching pre-final cut or final tag on its first-parent history before it can
   produce a branch-derived version. A standalone milestone, candidate, or bump anchor does not establish
@@ -110,7 +141,7 @@ creating and protecting the tags and rolling out the change under Engineering Ba
   checkout's first-parent history. Calculate the inherited core using the first-parent prefix ending at the
   fork and the cutover policy visible there. A marker after the fork starts the lifecycle for later tag
   validation. The inherited core still comes from the named line at the fork.
-  Quality requests require a main or compatible maintenance branch context.
+  Quality requests require a primary or compatible maintenance branch context.
 
 ## Checkout context and Gradle surface
 
@@ -149,7 +180,7 @@ consistent with its source. Adapters own clean-source authorization and publicat
 | --- | --- |
 | `project.version` and `printVersion` | One value for root and subprojects. `printVersion --quiet` prints that value on one stdout line. At an untagged candidate anchor with a clean worktree, the build prints `rc.0`. |
 | `canRelease` | Defaults to `final`. `-Pversion.stage=milestone` or `candidate` checks the current release kind. On success, print the proposed metadata-free version on one line. Fail for ineligible stage or line, incorrect required RC evidence, or an existing local tag for the proposed identity, even when it points elsewhere. |
-| Root project extension | Two RC-before-final settings, one for `main` (default required) and one for maintenance lines (default optional). These settings control local preflight. |
+| Root project extension | `requireMainRc` controls the configured primary line (default required). `requireMaintenanceRc` controls maintenance lines (default optional). These settings control local preflight. |
 
 `canRelease` evaluates the branch lifecycle independently of tag precedence for the build identity.
 A named checkout uses its checked-out branch. A detached checkout can supply a validated `referenceBranch`
@@ -197,7 +228,7 @@ of the final version. The convention checks the live checkout and runs the same 
 `canRelease`. On success, the root and subprojects receive the preflight proposal, which `printVersion` also
 reports. An ordinary invocation continues to use the ordinary build identity.
 
-Final selection requires a named checkout of the expected main or maintenance line. A detached checkout
+Final selection requires a named checkout of the expected primary or maintenance line. A detached checkout
 with an annotated final tag uses ordinary version selection for rebuilds. The inputs describe the adapter's
 expectations. Each selection validates current Git facts and policy in the same invocation, so earlier
 `canRelease` output cannot substitute for missing or changed evidence. The task and the mechanism for
@@ -235,6 +266,7 @@ Use real Git tags and assert both the Git policy diagnostics and the configured 
 | VERSION-7 | Adapter-owned final build on main and maintenance, with uniform versions during configuration. Reject mismatched SHA, line, version or release kind, changed RC evidence, detached final selection, and a used final identity. Verify that a tagged detached rebuild still uses ordinary version selection. |
 | VERSION-8 | Mark tracked and untracked changes, restore the clean identity, and verify root, subproject, and `printVersion` agreement. Cover ordinary milestone and candidate builds, exact tagged builds including detached checkouts, and dirty rejection through both local preflight entry points. |
 | CUTOVER-1 | Replace the VERSION-5 historical tag exception with the hard cutover fixture matrix above. |
+| PRIMARY-LINE-1 | Exercise a committed `master` property at the cutover floor and first descendant, application-time root and child versions, fork selection with a decoy `main`, pre-final cuts and release preflight, invalid refs and detached context, and cache invalidation for a `-P` override and changes to the selected ref. |
 
 Use ADR 0003's read-only and no-network assertions on new paths. Ref visibility, remote uniqueness, and
 qualification belong to adapter evidence during authorized adoption.
@@ -265,8 +297,9 @@ workflow orchestration. Source review confirms the convention installs no depend
 The trusted Git configuration assumption above still applies.
 
 On an unchanged checkout, `printVersion` reuses the configuration cache. Changes to HEAD, the
-checked-out branch, relevant tag refs, and Git status invalidate the cached configuration when
-they change a recorded Git result. The ordinary version reflects configuration-time Git state.
+checked-out branch, relevant branch and tag refs, and Git status invalidate the cached configuration
+when they change a recorded Git result. The effective `takt.version.primaryBranch` property is also a
+configuration input. The ordinary version reflects configuration-time Git state.
 `canRelease` still checks for a dirty worktree at task execution, including when a preceding task
 changes it after cache reuse. The fixture's adapter-owned final selection reuses configuration on
 the same inputs and rejects stale RC evidence or a dirty worktree. Consumer tasks can capture the
