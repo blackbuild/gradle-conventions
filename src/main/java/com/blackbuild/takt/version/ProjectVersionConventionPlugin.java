@@ -24,6 +24,11 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
 
     @Override
     public void apply(Project project) {
+        if (project != project.getRootProject()) {
+            throw new GradleException("Apply 'com.blackbuild.takt.version' to the root project only. "
+                + "It was applied to '" + project.getPath() + "'.");
+        }
+
         ExecOutput repositoryCheck = tryGit(project, "rev-parse", "--is-inside-work-tree");
         if (repositoryCheck.getResult().get().getExitValue() != 0
             || !repositoryCheck.getStandardOutput().getAsText().get().trim().equals("true")) {
@@ -78,6 +83,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             selectedVersion.set(exact);
             project.allprojects(candidate -> candidate.setVersion(exact));
         };
+        project.getGradle().projectsEvaluated(ignored -> validateProjectVersions(project, selectedVersion.get()));
         project.getTasks().register("canRelease", task -> {
             task.setDescription("Prints the proposed version after checking local Git release prerequisites.");
             task.doLast(releaseCheck(project, history, branch, head, policy, primaryBranch));
@@ -104,6 +110,18 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         }
 
         return branch;
+    }
+
+    private void validateProjectVersions(Project root, String expectedVersion) {
+        var projects = root.getAllprojects().stream().sorted(Comparator.comparing(Project::getPath)).toList();
+        for (Project candidate : projects) {
+            String actualVersion = candidate.getVersion().toString();
+            if (!expectedVersion.equals(actualVersion)) {
+                throw new GradleException("Takt version mismatch for project '" + candidate.getPath()
+                    + "'. Expected '" + expectedVersion + "' but found '" + actualVersion + "'. "
+                    + "Remove or reconcile the competing version assignment so every project uses the Takt lifecycle version.");
+            }
+    }
     }
 
     private String dirtyVersion(String version, String head) {
