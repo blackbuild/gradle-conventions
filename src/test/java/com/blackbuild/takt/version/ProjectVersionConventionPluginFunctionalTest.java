@@ -1167,6 +1167,159 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
+    void assignsConfiguredMasterVersionBeforeLaterPluginsAndTheRootScriptRun() throws Exception {
+        writeMultiProjectFixture();
+        writeApplicationTimeConsumer();
+        Files.writeString(projectDirectory.resolve("gradle.properties"), "takt.version.primaryBranch=master\n");
+        initializeRepository("master");
+        annotate("v1.0");
+        git("commit", "--allow-empty", "-m", "Start Takt development");
+        annotate("version-policy/1");
+        annotate("stage/4.4.0/bump");
+
+        assertApplicationTimeVersion("4.4.0-dev.0+" + head());
+        git("commit", "--allow-empty", "-m", "First Takt descendant");
+        assertApplicationTimeVersion("4.4.0-dev.1+" + head());
+
+        git("switch", "-c", "release/4.4.x");
+        assertVersionFailure("no matching cut anchor or final tag", "release/4.4.x");
+    }
+
+    @Test
+    void inheritsConfiguredMasterAtTheFirstParentForkDespiteDecoyMain() throws Exception {
+        initialize("master");
+        git("commit", "--allow-empty", "-m", "Start Takt development");
+        annotate("version-policy/1");
+        annotate("stage/4.4.0/bump");
+        git("branch", "main");
+        git("switch", "-c", "Feature/Fix__Docs");
+        git("commit", "--allow-empty", "-m", "Feature work");
+        git("switch", "master");
+        git("commit", "--allow-empty", "-m", "Advance master");
+        annotate("stage/4.5.0/bump");
+        git("switch", "Feature/Fix__Docs");
+        String property = "-Ptakt.version.primaryBranch=master";
+        assertVersion("4.4.0-dev.feature-fix-docs.1+" + head(), property);
+        assertPreflightFailure("development-only", property);
+    }
+
+    @Test
+    void viewsPreFinalCutFromConfiguredMasterAndMaintenanceInBothCheckoutContexts() throws Exception {
+        initialize("master");
+        annotate("stage/1.4.0/cut");
+        git("branch", "release/1.4.x");
+        String property = "-Ptakt.version.primaryBranch=master";
+        String primaryVersion = "1.5.0-dev.0+" + head();
+        assertVersion(primaryVersion, property);
+        assertPreflightFailure("active dev stage", property, "-Pversion.stage=candidate");
+        assertVersionFailure("conflicts", "referenceBranch", property, "-PreferenceBranch=release/1.4.x");
+
+        git("switch", "release/1.4.x");
+        assertVersion("1.4.0-rc.0", property);
+        assertProposal("1.4.0", property);
+        git("checkout", "--detach");
+        assertVersionFailure("detached HEAD", "referenceBranch", property);
+        assertVersionFailure("existing local branch", "referenceBranch", property, "-PreferenceBranch=missing");
+        assertVersion(primaryVersion, property, "-PreferenceBranch=master");
+        assertVersion("1.4.0-rc.0", property, "-PreferenceBranch=release/1.4.x");
+
+        git("switch", "master");
+        git("commit", "--allow-empty", "-m", "Advance only master");
+        git("checkout", "--detach");
+        assertVersionFailure("first-parent", "referenceBranch", property, "-PreferenceBranch=release/1.4.x");
+        assertVersion("1.5.0-dev.1+" + head(), property, "-PreferenceBranch=master");
+    }
+
+    @Test
+    void requiresPrimaryRcEvidenceForPreflightAndFinalSelectionOnMaster() throws Exception {
+        initialize("master", FINAL_BUILD_ADAPTER);
+        annotate("stage/4.4.0/candidate");
+        git("branch", "main");
+        String property = "-Ptakt.version.primaryBranch=master";
+        String sha = head();
+        String[] finalOnMaster = {property, "-PfinalCommit=" + sha, "-PfinalLine=master", "-PfinalVersion=4.4.0"};
+        assertVersion("4.4.0-rc.0", property);
+        assertProposal("4.4.0-rc.0", property, "-Pversion.stage=candidate");
+        assertPreflightFailure("requires annotated tag 'v4.4.0-rc.0'", property);
+        assertFinalBuildFailure("requires annotated tag 'v4.4.0-rc.0'", finalOnMaster);
+
+        annotate("v4.4.0-rc.0");
+        assertProposal("4.4.0", property);
+        assertVersion("4.4.0", finalOnMaster);
+        assertFinalBuildFailure("expected master", property,
+            "-PfinalCommit=" + sha, "-PfinalLine=main", "-PfinalVersion=4.4.0");
+        git("switch", "main");
+        assertVersion("4.4.0-rc.0", property);
+        assertPreflightFailure("development-only", property);
+
+        git("checkout", "--detach");
+        assertVersion("4.4.0-rc.0", property);
+        assertPreflightFailure("requires a branch context", property);
+        assertProposal("4.4.0", property, "-PreferenceBranch=master");
+        assertFinalBuildFailure("named release line", finalOnMaster);
+    }
+
+    @Test
+    void rejectsInvalidPrimaryBranchPropertiesEvenWithAnExactReleaseTag() throws Exception {
+        writeMultiProjectFixture();
+        Files.writeString(projectDirectory.resolve("gradle.properties"), "takt.version.primaryBranch=mas\\u0000ter\n");
+        initializeRepository("master");
+        annotate("v2.0.0");
+        annotate("tag-only");
+        git("update-ref", "refs/remotes/origin/remote-only", "HEAD");
+        git("symbolic-ref", "refs/heads/alias", "refs/heads/master");
+        git("branch", "release/2.0.x");
+        git("branch", "integration/trunk");
+
+        for (String value : List.of("", " ", "master ", " master", "master branch")) {
+            assertInvalidPrimaryBranch(value, "whitespace");
+        }
+        for (String value : List.of("master*", "refs/heads/master", "master~1", "HEAD", "@", "@{-1}", "-master")) {
+            assertInvalidPrimaryBranch(value, "literal local branch short name");
+        }
+        for (String value : List.of("missing", "Master", "tag-only", "origin/remote-only", "integration")) {
+            assertInvalidPrimaryBranch(value, "existing case-sensitive local branch");
+        }
+        assertInvalidPrimaryBranch("alias", "symbolic branch ref");
+        assertInvalidPrimaryBranch("release/2.0.x", "maintenance branch");
+        assertVersionFailure("literal local branch short name", "takt.version.primaryBranch");
+    }
+
+    @Test
+    void reusesConfigurationUntilTheEffectivePrimaryPropertyOrSelectedRefChanges() throws Exception {
+        writeMultiProjectFixture();
+        Files.writeString(projectDirectory.resolve("gradle.properties"), "takt.version.primaryBranch=master\n");
+        initializeRepository("master");
+        annotate("stage/2.0.0/bump");
+        git("switch", "-c", "integration/trunk");
+        git("commit", "--allow-empty", "-m", "Advance integration");
+        annotate("stage/3.0.0/bump");
+        git("switch", "-c", "feature/cache");
+        git("commit", "--allow-empty", "-m", "Feature work");
+        String masterVersion = "2.0.0-dev.feature-cache.2+" + head();
+        String integrationVersion = "3.0.0-dev.feature-cache.1+" + head();
+        var committed = cachedVersionRunner("printVersion");
+        assertCachedOutput(committed, "Configuration cache entry stored.", masterVersion);
+        assertCachedOutput(committed, "Reusing configuration cache.", masterVersion);
+
+        var overridden = cachedVersionRunner("printVersion", "-Ptakt.version.primaryBranch=integration/trunk");
+        assertCachedOutput(overridden, "Configuration cache entry stored.", integrationVersion);
+        assertCachedOutput(overridden, "Reusing configuration cache.", integrationVersion);
+        git("branch", "-f", "integration/trunk", "master");
+        assertCachedOutput(overridden, "Configuration cache entry stored.", masterVersion);
+        git("branch", "-D", "integration/trunk");
+        var before = sourceSnapshot();
+        String output = overridden.buildAndFail().getOutput();
+        assertTrue(output.contains("takt.version.primaryBranch must name an existing case-sensitive local branch"), output);
+        assertTrue(output.contains("refs/heads/integration/trunk"), output);
+        assertSourceSnapshot(before);
+    }
+
+    private void assertInvalidPrimaryBranch(String value, String diagnostic) throws IOException {
+        assertVersionFailure(diagnostic, "takt.version.primaryBranch", "-Ptakt.version.primaryBranch=" + value);
+    }
+
+    @Test
     void startsDevelopmentAtTheCutoverBumpDespiteMalformedHistoricalTags() throws Exception {
         initialize("main");
         git("tag", "v1.0");
@@ -1566,7 +1719,9 @@ class ProjectVersionConventionPluginFunctionalTest {
         try (var paths = Files.walk(projectDirectory)) {
             for (Path file : paths.filter(Files::isRegularFile).toList()) {
                 Path relative = projectDirectory.relativize(file);
-                if (!relative.startsWith(".gradle") && !relative.startsWith("build")) {
+                if (!relative.startsWith(".gradle") && !relative.startsWith("build")
+                    && !relative.startsWith(Path.of("buildSrc", ".gradle"))
+                    && !relative.startsWith(Path.of("buildSrc", "build"))) {
                     snapshot.put(relative, Base64.getEncoder().encodeToString(Files.readAllBytes(file)));
                 }
             }
@@ -1638,6 +1793,44 @@ class ProjectVersionConventionPluginFunctionalTest {
                 }
                 """
         );
+    }
+
+    private void writeApplicationTimeConsumer() throws IOException {
+        Path buildSrc = projectDirectory.resolve("buildSrc");
+        Path sources = Files.createDirectories(buildSrc.resolve("src/main/java"));
+        Files.writeString(buildSrc.resolve("build.gradle"), """
+            plugins { id 'java-gradle-plugin' }
+            gradlePlugin {
+                plugins {
+                    consumer {
+                        id = 'fixture.version-consumer'
+                        implementationClass = 'VersionConsumer'
+                    }
+                }
+            }
+            """);
+        Files.writeString(sources.resolve("VersionConsumer.java"), """
+            import org.gradle.api.Plugin;
+            import org.gradle.api.Project;
+
+            public final class VersionConsumer implements Plugin<Project> {
+                public void apply(Project project) {
+                    System.out.println("plugin=" + project.getVersion() + "/" + project.project(":child").getVersion());
+                }
+            }
+            """);
+        Path buildScript = projectDirectory.resolve("build.gradle");
+        Files.writeString(buildScript, Files.readString(buildScript).replace(
+            "id 'com.blackbuild.takt.version'\n", "id 'com.blackbuild.takt.version'\n    id 'fixture.version-consumer'\n")
+            + "\nprintln \"script=${version}/${project(':child').version}\"\n");
+    }
+
+    private void assertApplicationTimeVersion(String expected, String... properties) throws IOException {
+        var before = sourceSnapshot();
+        String output = versionRunner("printVersion", properties).build().getOutput();
+        assertEquals(List.of("plugin=" + expected + "/" + expected, "script=" + expected + "/" + expected, expected),
+            output.lines().toList());
+        assertSourceSnapshot(before);
     }
 
     private BuildResult runVersionTask() throws IOException {

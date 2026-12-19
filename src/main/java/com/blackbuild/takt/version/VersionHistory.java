@@ -32,8 +32,10 @@ final class VersionHistory {
     private final List<GitTag> localTags;
     private final String head;
     private final String exactRelease;
+    private final String primaryBranch;
 
-    VersionHistory(List<String> firstParents, List<GitTag> tags) {
+    VersionHistory(List<String> firstParents, List<GitTag> tags, String primaryBranch) {
+        this.primaryBranch = primaryBranch;
         tip = firstParents.size() - 1;
         head = firstParents.get(0);
         localTags = tags;
@@ -226,7 +228,7 @@ final class VersionHistory {
     String inheritedCore(VersionHistory fork, String line) {
         State forkState = fork.branchState(line, true);
         State state = forkState;
-        boolean maintenance = !line.equals("main");
+        boolean maintenance = !line.equals(primaryBranch);
         for (var entry : events.tailMap(fork.tip, false).entrySet()) {
             state = advanceLine(state, entry.getKey(), entry.getValue(), maintenance, false);
         }
@@ -238,21 +240,21 @@ final class VersionHistory {
     }
 
     private State branchState(String line, boolean requireAnchor, FinalAtHead finalAtHead) {
-        boolean main = line.equals("main");
+        boolean primary = line.equals(primaryBranch);
         State state = INITIAL;
-        boolean ownLine = main;
+        boolean ownLine = primary;
         for (var entry : events.entrySet()) {
             int position = entry.getKey();
             Events event = entry.getValue();
-            boolean matchingLine = main || line.equals(event.core().line());
+            boolean matchingLine = primary || line.equals(event.core().line());
             if (!matchingLine && (ownLine || position == tip)) {
                 throw invalid(event.first.name(), "does not match release line '" + line + "'");
             }
 
-            // Inherited commits use the main lifecycle until the matching handoff.
+            // Inherited commits use the primary lifecycle until the matching handoff.
             ownLine |= matchingLine && event.establishesLine();
             boolean keepFinalCore = position == tip && finalAtHead == FinalAtHead.KEEP_CORE;
-            state = advanceLine(state, position, event, ownLine && !main, keepFinalCore);
+            state = advanceLine(state, position, event, ownLine && !primary, keepFinalCore);
         }
         if (requireAnchor && !ownLine) {
             throw new GradleException("Release line '" + line + "' has no matching cut anchor or final tag on its first-parent history.");
