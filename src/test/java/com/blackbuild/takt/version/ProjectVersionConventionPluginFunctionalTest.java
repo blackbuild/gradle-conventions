@@ -5,6 +5,8 @@ import org.gradle.testkit.runner.GradleRunner;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -135,6 +137,115 @@ class ProjectVersionConventionPluginFunctionalTest {
         Files.delete(untracked);
         assertCachedOutput(runner, "Configuration cache entry stored.", "2.0.0-rc.0");
         assertCachedOutput(runner, "Reusing configuration cache.", "2.0.0-rc.0");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "build.gradle, version = '9.9.9', :",
+        "child/build.gradle, version = '9.9.9', :child",
+        "build.gradle, subprojects { version = '9.9.9' }, :child",
+        "child/build.gradle, afterEvaluate { version = '9.9.9' }, :child"
+    })
+    void rejectsCompetingVersionsDuringConfiguration(String script, String assignment, String projectPath)
+        throws Exception {
+        writeMultiProjectFixture();
+        Files.writeString(projectDirectory.resolve("settings.gradle"), "include 'other'\n", StandardOpenOption.APPEND);
+        Files.createDirectory(projectDirectory.resolve("other"));
+        Files.writeString(projectDirectory.resolve(script), "\n" + assignment + "\n", StandardOpenOption.APPEND);
+        initializeRepository("main");
+        annotate("stage/2.0.0/candidate");
+
+        String output = cachedVersionRunner("help").buildAndFail().getOutput();
+        assertTrue(output.contains("Takt version mismatch for project '" + projectPath
+            + "'. Expected '2.0.0-rc.0' but found '9.9.9'."), output);
+        assertTrue(output.contains("Remove or reconcile the competing version assignment"), output);
+    }
+
+    @Test
+    void acceptsVersionsCorrectedBeforeValidationAndReusesConfiguration() throws Exception {
+        writeMultiProjectFixture();
+        Files.writeString(projectDirectory.resolve("build.gradle"), """
+            plugins {
+                id 'com.blackbuild.takt.version' apply false
+            }
+            version = '9.9.9'
+            project(':child').version = '9.9.8'
+            apply plugin: 'com.blackbuild.takt.version'
+            assert version == '2.0.0-rc.0'
+            assert project(':child').version == '2.0.0-rc.0'
+
+            project(':child').version = '9.9.7'
+            project(':child').afterEvaluate { child ->
+                child.version = '2.0.0-rc.0'
+            }
+            tasks.register('showConfiguredVersions') {
+                def configuredVersions = "${project.version}/${project(':child').version}"
+                doLast { println configuredVersions }
+            }
+            """);
+        initializeRepository("main");
+        annotate("stage/2.0.0/candidate");
+
+        var runner = cachedVersionRunner("printVersion", "showConfiguredVersions");
+        for (String message : List.of("Configuration cache entry stored.", "Reusing configuration cache.")) {
+            String output = runner.build().getOutput();
+            assertTrue(output.contains(message), output);
+            assertTrue(output.lines().anyMatch("2.0.0-rc.0"::equals), output);
+            assertTrue(output.lines().anyMatch("2.0.0-rc.0/2.0.0-rc.0"::equals), output);
+        }
+    }
+
+    @Test
+    void directsSubprojectApplicationToTheRootProject() throws Exception {
+        writeMultiProjectFixture();
+        Files.writeString(projectDirectory.resolve("build.gradle"), "");
+        Files.writeString(projectDirectory.resolve("child/build.gradle"), """
+            plugins {
+                id 'com.blackbuild.takt.version'
+            }
+            """);
+        initializeRepository("main");
+
+        String output = GradleRunner.create().withProjectDir(projectDirectory.toFile()).withPluginClasspath()
+            .withArguments("help", "--offline", "--quiet").buildAndFail().getOutput();
+        assertTrue(output.contains("Apply 'com.blackbuild.takt.version' to the root project only. "
+            + "It was applied to ':child'."), output);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "com.netflix.nebula.release, true, :",
+        "com.netflix.nebula.release, false, :",
+        "nebula.release, true, :",
+        "com.netflix.nebula.release-base, false, :",
+        "com.netflix.nebula.release, false, :child"
+    })
+    void rejectsNebulaReleaseEvenWhenVersionsAgree(String nebulaId, boolean nebulaFirst, String projectPath)
+        throws Exception {
+        writeMultiProjectFixture();
+        // Model the published IDs and an equal version without resolving or running Nebula release logic.
+        Path scripts = Files.createDirectories(projectDirectory.resolve("buildSrc/src/main/groovy"));
+        Files.writeString(projectDirectory.resolve("buildSrc/build.gradle"), "plugins { id 'groovy-gradle-plugin' }\n");
+        Files.writeString(scripts.resolve(nebulaId + ".gradle"), "allprojects { version = '2.0.0-rc.0' }\n");
+
+        String applyTakt = "apply plugin: 'com.blackbuild.takt.version'\n";
+        String applyNebula = "apply plugin: '" + nebulaId + "'\n";
+        String rootPlugins = "plugins { id 'com.blackbuild.takt.version' apply false }\n";
+        if (projectPath.equals(":child")) {
+            rootPlugins += applyTakt;
+            Files.writeString(projectDirectory.resolve("child/build.gradle"), applyNebula);
+        } else {
+            rootPlugins += nebulaFirst ? applyNebula + applyTakt : applyTakt + applyNebula;
+        }
+        Files.writeString(projectDirectory.resolve("build.gradle"), rootPlugins);
+        initializeRepository("main");
+        annotate("stage/2.0.0/candidate");
+
+        String output = GradleRunner.create().withProjectDir(projectDirectory.toFile()).withPluginClasspath()
+            .withArguments("help", "--offline", "--quiet").buildAndFail().getOutput();
+        assertTrue(output.contains("Takt cannot be used with Nebula Release ('" + nebulaId
+            + "') applied to project '" + projectPath + "'."), output);
+        assertTrue(output.contains("Remove the Nebula Release plugin when adopting Takt"), output);
     }
 
     @Test
@@ -1884,9 +1995,9 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     private String git(String... arguments) throws IOException, InterruptedException {
-        String[] command = new String[arguments.length + 1];
-        command[0] = "git";
-        System.arraycopy(arguments, 0, command, 1, arguments.length);
+        // Keep background maintenance from changing fixture files during source snapshots.
+        var command = new ArrayList<>(List.of("git", "-c", "maintenance.auto=false"));
+        command.addAll(List.of(arguments));
 
         Process process = new ProcessBuilder(command)
             .directory(projectDirectory.toFile())

@@ -21,9 +21,17 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
     private static final String PRIMARY_BRANCH_PROPERTY = "takt.version.primaryBranch";
     private static final String LOCAL_BRANCH_PREFIX = "refs/heads/";
     private static final Pattern RELEASE_BRANCH = Pattern.compile("^release/(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.x$");
+    private static final List<String> NEBULA_RELEASE_PLUGIN_IDS = List.of(
+        "com.netflix.nebula.release", "nebula.release", "com.netflix.nebula.release-base");
 
     @Override
     public void apply(Project project) {
+        if (project != project.getRootProject()) {
+            throw new GradleException("Apply 'com.blackbuild.takt.version' to the root project only. "
+                + "It was applied to '" + project.getPath() + "'.");
+        }
+        project.allprojects(this::rejectNebulaRelease);
+
         ExecOutput repositoryCheck = tryGit(project, "rev-parse", "--is-inside-work-tree");
         if (repositoryCheck.getResult().get().getExitValue() != 0
             || !repositoryCheck.getStandardOutput().getAsText().get().trim().equals("true")) {
@@ -78,6 +86,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             selectedVersion.set(exact);
             project.allprojects(candidate -> candidate.setVersion(exact));
         };
+        project.getGradle().projectsEvaluated(ignored -> validateProjectVersions(project, selectedVersion.get()));
         project.getTasks().register("canRelease", task -> {
             task.setDescription("Prints the proposed version after checking local Git release prerequisites.");
             task.doLast(releaseCheck(project, history, branch, head, policy, primaryBranch));
@@ -104,6 +113,28 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         }
 
         return branch;
+    }
+
+    private void rejectNebulaRelease(Project project) {
+        for (String id : NEBULA_RELEASE_PLUGIN_IDS) {
+            project.getPluginManager().withPlugin(id, plugin -> {
+                throw new GradleException("Takt cannot be used with Nebula Release ('" + plugin.getId()
+                    + "') applied to project '" + project.getPath() + "'. "
+                    + "Remove the Nebula Release plugin when adopting Takt.");
+            });
+    }
+    }
+
+    private void validateProjectVersions(Project root, String expectedVersion) {
+        var projects = root.getAllprojects().stream().sorted(Comparator.comparing(Project::getPath)).toList();
+        for (Project candidate : projects) {
+            String actualVersion = candidate.getVersion().toString();
+            if (!expectedVersion.equals(actualVersion)) {
+                throw new GradleException("Takt version mismatch for project '" + candidate.getPath()
+                    + "'. Expected '" + expectedVersion + "' but found '" + actualVersion + "'. "
+                    + "Remove or reconcile the competing version assignment so every project uses the Takt lifecycle version.");
+            }
+    }
     }
 
     private String dirtyVersion(String version, String head) {

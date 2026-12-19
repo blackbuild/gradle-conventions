@@ -182,6 +182,16 @@ consistent with its source. Adapters own clean-source authorization and publicat
 | `canRelease` | Defaults to `final`. `-Pversion.stage=milestone` or `candidate` checks the current release kind. On success, print the proposed metadata-free version on one line. Fail for ineligible stage or line, incorrect required RC evidence, or an existing local tag for the proposed identity, even when it points elsewhere. |
 | Root project extension | `requireMainRc` controls the configured primary line (default required). `requireMaintenanceRc` controls maintenance lines (default optional). These settings control local preflight. |
 
+Apply `com.blackbuild.takt.version` to the root project only. Takt assigns the selected version to every
+project when applied. After project evaluation, including `afterEvaluate` actions, each project's version
+must match the value reported by `printVersion`. Remove or reconcile competing assignments before this
+check. Move version assignments out of later lifecycle callbacks. Use full project configuration to verify
+every subproject's build logic.
+
+Remove Nebula Release before adopting Takt. Applying `com.netflix.nebula.release`, `nebula.release`, or
+`com.netflix.nebula.release-base` to any project fails configuration even if the versions agree. The check
+covers these project plugin IDs. Nebula's experimental settings plugin is outside this check.
+
 `canRelease` evaluates the branch lifecycle independently of tag precedence for the build identity.
 A named checkout uses its checked-out branch. A detached checkout can supply a validated `referenceBranch`
 for preflight even when a release tag supplies the build version. A tag alone supplies no branch context.
