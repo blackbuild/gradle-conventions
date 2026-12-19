@@ -28,6 +28,7 @@ final class VersionHistory {
 
     private final NavigableMap<Integer, Events> events = new TreeMap<>();
     private final int tip;
+    private final int cutover;
     private final List<GitTag> localTags;
     private final String head;
     private final String exactRelease;
@@ -40,22 +41,37 @@ final class VersionHistory {
         for (int i = 0; i <= tip; i++) {
             positions.put(firstParents.get(i), tip - i);
         }
-        int cutover = tags.stream()
+        cutover = tags.stream()
             .filter(tag -> tag.name().equals(POLICY_TAG))
             .mapToInt(tag -> positions.getOrDefault(tag.commit(), -1))
             .findFirst().orElse(-1);
         for (GitTag tag : tags) {
+            if (cutover >= 0 && tag.commit() == null) {
+                throw invalid(tag.name(), "must peel to a commit");
+            }
             Integer position = positions.get(tag.commit());
-            if (position == null) {
+            if (position == null || position < cutover) {
                 continue;
             }
-            VersionTag version = parse(tag, position < cutover);
-            if (version != null) {
-                events.computeIfAbsent(position, ignored -> new Events()).add(version);
+            if (tag.name().equals(POLICY_TAG)) {
+                requireAnnotation(tag);
+            } else {
+                events.computeIfAbsent(position, ignored -> new Events()).add(parse(tag));
             }
+        }
+        if (cutover >= 0) {
+            validateCutoverAnchor();
         }
         validatePrereleaseHistory();
         exactRelease = selectExactRelease();
+    }
+
+    private void validateCutoverAnchor() {
+        Events atCutover = events.get(cutover);
+        List<VersionTag> anchors = atCutover == null ? List.of() : atCutover.orderedAnchors();
+        if (anchors.size() != 1 || (anchors.get(0).kind() != Kind.BUMP && anchors.get(0).kind() != Kind.CUT)) {
+            throw invalid(POLICY_TAG, "requires exactly one co-located stage/X.Y.Z/bump or stage/X.Y.Z/cut anchor");
+        }
     }
 
     private void validatePrereleaseHistory() {
@@ -84,8 +100,14 @@ final class VersionHistory {
         }
     }
 
-    private static void checkPrereleaseDistance(VersionTag tag, Integer anchor, int position, String stage) {
-        if (tag == null || !tag.annotated() || anchor == null) {
+    private void checkPrereleaseDistance(VersionTag tag, Integer anchor, int position, String stage) {
+        if (tag == null) {
+            return;
+        }
+        if (anchor == null) {
+            if (cutover >= 0) {
+                throw invalid(tag.name(), "has no applicable " + stage + " anchor at or after '" + POLICY_TAG + "'");
+            }
             return;
         }
         String expected = "v" + tag.core() + "-" + stage + "." + (position - anchor);
@@ -180,7 +202,7 @@ final class VersionHistory {
             return null;
         }
         return EXACT_PRECEDENCE.stream().map(atHead.tags::get).filter(Objects::nonNull)
-            .filter(VersionTag::annotated).map(tag -> tag.name().substring(1)).findFirst().orElse(null);
+            .map(tag -> tag.name().substring(1)).findFirst().orElse(null);
     }
 
     private void validateBranchIndependentTransitions() {
@@ -263,7 +285,8 @@ final class VersionHistory {
     }
 
     private State transition(State state, VersionTag tag, int position, boolean advanceCoreAtCut) {
-        int comparison = tag.core().compareTo(state.core());
+        // The cutover's sole anchor sets the initial core without inheriting state.
+        int comparison = position == cutover ? 1 : tag.core().compareTo(state.core());
         if (comparison < 0 || (tag.kind() == Kind.BUMP && comparison == 0)) {
             throw invalid(tag.name(), "must not move the active core backward or bump to the same core (" + state.core() + ")");
         }
@@ -289,12 +312,8 @@ final class VersionHistory {
         };
     }
 
-    private static VersionTag parse(GitTag tag, boolean historical) {
+    private static VersionTag parse(GitTag tag) {
         String name = tag.name();
-        if (name.equals(POLICY_TAG)) {
-            requireAnnotation(tag);
-            return null;
-        }
         Matcher anchor = ANCHOR.matcher(name);
         if (anchor.matches()) {
             requireAnnotation(tag);
@@ -305,16 +324,14 @@ final class VersionHistory {
                 case "cut" -> Kind.CUT;
                 default -> throw new IllegalStateException("Unexpected stage");
             };
-            return new VersionTag(name, Core.parse(anchor), kind, true);
+            return new VersionTag(name, Core.parse(anchor), kind);
         }
         Matcher release = RELEASE.matcher(name);
         if (release.matches()) {
-            if (!historical) {
-                requireAnnotation(tag);
-            }
+            requireAnnotation(tag);
             String stage = release.group(4);
             Kind kind = stage == null ? Kind.FINAL : stage.equals("rc") ? Kind.RELEASE_CANDIDATE : Kind.RELEASE_MILESTONE;
-            return new VersionTag(name, Core.parse(release), kind, tag.annotated());
+            return new VersionTag(name, Core.parse(release), kind);
         }
         throw invalid(name, "malformed name in a reserved version namespace");
     }
@@ -350,7 +367,7 @@ final class VersionHistory {
 
     private enum Kind { BUMP, MILESTONE, CANDIDATE, CUT, RELEASE_MILESTONE, RELEASE_CANDIDATE, FINAL }
 
-    private record VersionTag(String name, Core core, Kind kind, boolean annotated) {}
+    private record VersionTag(String name, Core core, Kind kind) {}
 
     private record State(Core core, Stage stage, int anchor) {}
 

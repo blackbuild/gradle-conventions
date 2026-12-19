@@ -1167,18 +1167,145 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
-    void acceptsLightweightFinalStrictlyBeforeCutover() throws Exception {
+    void startsDevelopmentAtTheCutoverBumpDespiteMalformedHistoricalTags() throws Exception {
         initialize("main");
-        git("tag", "v1.2.3");
-        git("commit", "--allow-empty", "-m", "Policy begins");
+        git("tag", "v1.0");
+        assertVersionFailure("v1.0", "malformed");
+        git("commit", "--allow-empty", "-m", "Start Takt development");
         annotate("version-policy/1");
-        assertVersion("1.3.0-dev.1+" + head());
-        git("tag", "v1.3.0-m.0");
-        assertVersionFailure("v1.3.0-m.0", "annotated");
-        git("tag", "-d", "v1.3.0-m.0");
-        git("commit", "--allow-empty", "-m", "After policy");
-        git("tag", "v1.3.0-rc.0");
-        assertVersionFailure("v1.3.0-rc.0", "annotated");
+        annotate("stage/2.0.0/bump");
+        assertVersion("2.0.0-dev.0+" + head());
+        git("commit", "--allow-empty", "-m", "First Takt descendant");
+        assertVersion("2.0.0-dev.1+" + head());
+    }
+
+    @Test
+    void startsBothLinesAtTheCutoverCutAndPreservesDetachedBuilds() throws Exception {
+        initialize("main");
+        git("tag", "v1.0");
+        annotate("stage/2.4.0/candidate");
+        git("commit", "--allow-empty", "-m", "Start Takt maintenance");
+        annotate("version-policy/1");
+        annotate("stage/2.4.0/cut");
+        git("branch", "release/2.4.x");
+        assertVersion("2.5.0-dev.0+" + head());
+        git("switch", "release/2.4.x");
+        assertVersion("2.4.0-rc.0");
+        git("checkout", "--detach");
+        assertVersionFailure("detached HEAD", "referenceBranch");
+        assertVersion("2.5.0-dev.0+" + head(), "-PreferenceBranch=main");
+        assertVersion("2.4.0-rc.0", "-PreferenceBranch=release/2.4.x");
+
+        git("switch", "main");
+        git("commit", "--allow-empty", "-m", "First main descendant");
+        assertVersion("2.5.0-dev.1+" + head());
+        git("switch", "release/2.4.x");
+        git("commit", "--allow-empty", "-m", "First maintenance descendant");
+        assertVersion("2.4.0-rc.1");
+        annotate("v2.4.0-rc.1");
+        git("checkout", "--detach");
+        assertVersion("2.4.0-rc.1");
+        annotate("v2.4.0");
+        assertVersion("2.4.0");
+    }
+
+    @Test
+    void startsAnExplicitCutoverCoreAndKeepsHistoricalReleaseNameCollisions() throws Exception {
+        initialize("main", "versionPolicy { requireMainRc = false }\n");
+        annotate("v0.0.0");
+        annotate("v9.9.9");
+        git("commit", "--allow-empty", "-m", "Choose the first Takt core");
+        annotate("version-policy/1");
+        annotate("stage/0.0.0/bump");
+        assertVersion("0.0.0-dev.0+" + head());
+        assertPreflightFailure("Local tag 'v0.0.0' already exists");
+
+        git("switch", "-c", "release/0.0.x");
+        assertVersionFailure("release/0.0.x", "no matching cut anchor or final tag");
+    }
+
+    @Test
+    void requiresExactlyOneBumpOrCutAtTheMarker() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/bump");
+        git("commit", "--allow-empty", "-m", "Marker after the bump");
+        String floor = head();
+        annotate("version-policy/1");
+        assertVersionFailure("version-policy/1", "exactly one");
+
+        git("commit", "--allow-empty", "-m", "Cut after the marker");
+        annotate("stage/2.0.0/cut");
+        assertVersionFailure("version-policy/1", "exactly one");
+
+        git("tag", "-a", "stage/2.0.0/candidate", "-m", "Quality anchor at marker", floor);
+        assertVersionFailure("version-policy/1", "exactly one");
+        git("tag", "-d", "stage/2.0.0/bump", "stage/2.0.0/cut");
+        git("tag", "-a", "stage/2.0.0/bump", "-m", "Bump at marker", floor);
+        assertVersionFailure("version-policy/1", "exactly one");
+        git("tag", "-d", "stage/2.0.0/candidate");
+        git("tag", "-a", "stage/2.0.0/cut", "-m", "Competing cut at marker", floor);
+        assertVersionFailure("version-policy/1", "exactly one");
+    }
+
+    @Test
+    void validatesReservedNamesAndTypesAtAndAfterCutover() throws Exception {
+        initialize("main");
+        annotate("version-policy/1");
+        git("tag", "stage/2.0.0/bump");
+        assertVersionFailure("stage/2.0.0/bump", "annotated");
+        git("tag", "-d", "stage/2.0.0/bump");
+        git("tag", "-a", "stage/2.0.0/bump", "-m", "Wrong object", "HEAD^{tree}");
+        assertVersionFailure("stage/2.0.0/bump", "peel to a commit");
+        git("tag", "-d", "stage/2.0.0/bump");
+        annotate("stage/2.0.0/bump");
+
+        for (String tag : List.of("v1.0", "stage/2.0.0/unknown", "version-policy/01")) {
+            annotate(tag);
+            assertVersionFailure(tag, "malformed");
+            git("tag", "-d", tag);
+        }
+        git("tag", "v2.0.0");
+        assertVersionFailure("v2.0.0", "annotated");
+        git("tag", "-d", "v2.0.0");
+        git("commit", "--allow-empty", "-m", "First Takt descendant");
+        annotate("v2.0");
+        assertVersionFailure("v2.0", "malformed");
+        git("tag", "-d", "v2.0");
+        git("tag", "v2.0.0-rc.1");
+        assertVersionFailure("v2.0.0-rc.1", "annotated");
+        git("tag", "-d", "v2.0.0-rc.1");
+        annotate("v3.0.0-rc.0");
+        assertVersionFailure("v3.0.0-rc.0", "no applicable");
+        git("tag", "-d", "v3.0.0-rc.0");
+        git("tag", "-a", "v2.0.0", "-m", "Wrong object", "HEAD^{tree}");
+        assertVersionFailure("v2.0.0", "peel to a commit");
+        git("tag", "-d", "v2.0.0");
+        annotate("stage/1.0.0/bump");
+        assertVersionFailure("stage/1.0.0/bump", "backward");
+    }
+
+    @Test
+    void requiresNewEpochPrereleaseAnchorsEvenOnExactDetachedBuilds() throws Exception {
+        initialize("main");
+        annotate("stage/2.0.0/candidate");
+        annotate("stage/2.0.0/milestone");
+        git("commit", "--allow-empty", "-m", "Restart lifecycle");
+        annotate("version-policy/1");
+        annotate("stage/2.0.0/bump");
+        for (String tag : List.of("v2.0.0-m.1", "v2.0.0-rc.1")) {
+            annotate(tag);
+            assertVersionFailure(tag, "no applicable");
+            git("tag", "-d", tag);
+        }
+
+        git("commit", "--allow-empty", "-m", "Start candidate stage");
+        annotate("stage/2.1.0/candidate");
+        git("checkout", "--detach");
+        annotate("v2.1.0-rc.1");
+        assertVersionFailure("v2.1.0-rc.1", "expected 'v2.1.0-rc.0'");
+        git("tag", "-d", "v2.1.0-rc.1");
+        annotate("v2.1.0-rc.0");
+        assertVersion("2.1.0-rc.0");
     }
 
     @Test
@@ -1189,9 +1316,25 @@ class ProjectVersionConventionPluginFunctionalTest {
         git("switch", "-c", "side");
         git("commit", "--allow-empty", "-m", "Side policy");
         annotate("version-policy/1");
+        annotate("stage/2.0.0/bump");
         git("switch", "main");
         git("merge", "--no-ff", "--no-edit", "side");
         assertVersionFailure("v1.2.3", "annotated");
+    }
+
+    @Test
+    void ignoresPostCutoverReservedTagsOnMergedSideParents() throws Exception {
+        initialize("main");
+        annotate("version-policy/1");
+        annotate("stage/2.0.0/bump");
+        git("switch", "-c", "side");
+        git("commit", "--allow-empty", "-m", "Side tags");
+        annotate("v8.0.0");
+        annotate("v9.0");
+        annotate("stage/9.0.0/candidate");
+        git("switch", "main");
+        git("merge", "--no-ff", "--no-edit", "side");
+        assertVersion("2.0.0-dev.1+" + head());
     }
 
     @Test
@@ -1284,24 +1427,39 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     @Test
-    void usesForkPolicyForInheritedReleaseEligibility() throws Exception {
+    void appliesCutoverToInheritedStateOnlyIfTheForkContainsTheMarker() throws Exception {
         initialize("main");
-        git("tag", "v1.2.3");
+        git("tag", "v1.0");
         git("switch", "-c", "feature/readme");
         git("commit", "--allow-empty", "-m", "Feature prerelease");
-        git("tag", "v2.0.0-m.0");
+        git("tag", "stage/2.0.0/milestone");
         git("commit", "--allow-empty", "-m", "Feature-only marker and anchor");
         annotate("version-policy/1");
-        annotate("stage/9.0.0/candidate");
-        assertVersionFailure("v1.2.3", "annotated");
+        annotate("stage/0.0.0/bump");
+        assertVersionFailure("v1.0", "malformed");
 
-        git("tag", "-d", "v1.2.3");
+        git("tag", "-d", "v1.0");
         git("tag", "-a", "v1.2.3", "-m", "Historical final", "main");
         assertVersion("1.3.0-dev.feature-readme.2+" + head());
 
         git("switch", "main");
         git("merge", "--no-ff", "--no-edit", "feature/readme");
         assertVersion("1.3.0-dev.1+" + head());
+    }
+
+    @Test
+    void inheritsThePostCutoverCoreFromTheNamedLineFork() throws Exception {
+        initialize("main");
+        git("tag", "v1.0");
+        git("commit", "--allow-empty", "-m", "Start Takt development");
+        annotate("version-policy/1");
+        annotate("stage/2.0.0/bump");
+        git("switch", "-c", "feature/readme");
+        git("commit", "--allow-empty", "-m", "Feature commit");
+        annotate("stage/3.0.0/bump");
+        assertVersion("2.0.0-dev.feature-readme.1+" + head());
+        git("checkout", "--detach");
+        assertVersion("2.0.0-dev.feature-readme.1+" + head(), "-PreferenceBranch=feature/readme");
     }
 
     @Test
