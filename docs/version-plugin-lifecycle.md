@@ -188,6 +188,10 @@ must match the value reported by `printVersion`. Remove or reconcile competing a
 check. Move version assignments out of later lifecycle callbacks. Use full project configuration to verify
 every subproject's build logic.
 
+Remove Nebula Release before adopting Takt. Applying `com.netflix.nebula.release`, `nebula.release`, or
+`com.netflix.nebula.release-base` to any project fails configuration even if the versions agree. The check
+covers these project plugin IDs. Nebula's experimental settings plugin is outside this check.
+
 `canRelease` evaluates the branch lifecycle independently of tag precedence for the build identity.
 A named checkout uses its checked-out branch. A detached checkout can supply a validated `referenceBranch`
 for preflight even when a release tag supplies the build version. A tag alone supplies no branch context.

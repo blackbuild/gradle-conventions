@@ -21,6 +21,8 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
     private static final String PRIMARY_BRANCH_PROPERTY = "takt.version.primaryBranch";
     private static final String LOCAL_BRANCH_PREFIX = "refs/heads/";
     private static final Pattern RELEASE_BRANCH = Pattern.compile("^release/(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.x$");
+    private static final List<String> NEBULA_RELEASE_PLUGIN_IDS = List.of(
+        "com.netflix.nebula.release", "nebula.release", "com.netflix.nebula.release-base");
 
     @Override
     public void apply(Project project) {
@@ -28,6 +30,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             throw new GradleException("Apply 'com.blackbuild.takt.version' to the root project only. "
                 + "It was applied to '" + project.getPath() + "'.");
         }
+        project.allprojects(this::rejectNebulaRelease);
 
         ExecOutput repositoryCheck = tryGit(project, "rev-parse", "--is-inside-work-tree");
         if (repositoryCheck.getResult().get().getExitValue() != 0
@@ -110,6 +113,16 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         }
 
         return branch;
+    }
+
+    private void rejectNebulaRelease(Project project) {
+        for (String id : NEBULA_RELEASE_PLUGIN_IDS) {
+            project.getPluginManager().withPlugin(id, plugin -> {
+                throw new GradleException("Takt cannot be used with Nebula Release ('" + plugin.getId()
+                    + "') applied to project '" + project.getPath() + "'. "
+                    + "Remove the Nebula Release plugin when adopting Takt.");
+            });
+    }
     }
 
     private void validateProjectVersions(Project root, String expectedVersion) {

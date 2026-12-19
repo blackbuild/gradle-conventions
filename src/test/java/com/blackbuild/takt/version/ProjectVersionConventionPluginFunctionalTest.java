@@ -212,6 +212,42 @@ class ProjectVersionConventionPluginFunctionalTest {
             + "It was applied to ':child'."), output);
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "com.netflix.nebula.release, true, :",
+        "com.netflix.nebula.release, false, :",
+        "nebula.release, true, :",
+        "com.netflix.nebula.release-base, false, :",
+        "com.netflix.nebula.release, false, :child"
+    })
+    void rejectsNebulaReleaseEvenWhenVersionsAgree(String nebulaId, boolean nebulaFirst, String projectPath)
+        throws Exception {
+        writeMultiProjectFixture();
+        // Model the published IDs and an equal version without resolving or running Nebula release logic.
+        Path scripts = Files.createDirectories(projectDirectory.resolve("buildSrc/src/main/groovy"));
+        Files.writeString(projectDirectory.resolve("buildSrc/build.gradle"), "plugins { id 'groovy-gradle-plugin' }\n");
+        Files.writeString(scripts.resolve(nebulaId + ".gradle"), "allprojects { version = '2.0.0-rc.0' }\n");
+
+        String applyTakt = "apply plugin: 'com.blackbuild.takt.version'\n";
+        String applyNebula = "apply plugin: '" + nebulaId + "'\n";
+        String rootPlugins = "plugins { id 'com.blackbuild.takt.version' apply false }\n";
+        if (projectPath.equals(":child")) {
+            rootPlugins += applyTakt;
+            Files.writeString(projectDirectory.resolve("child/build.gradle"), applyNebula);
+        } else {
+            rootPlugins += nebulaFirst ? applyNebula + applyTakt : applyTakt + applyNebula;
+        }
+        Files.writeString(projectDirectory.resolve("build.gradle"), rootPlugins);
+        initializeRepository("main");
+        annotate("stage/2.0.0/candidate");
+
+        String output = GradleRunner.create().withProjectDir(projectDirectory.toFile()).withPluginClasspath()
+            .withArguments("help", "--offline", "--quiet").buildAndFail().getOutput();
+        assertTrue(output.contains("Takt cannot be used with Nebula Release ('" + nebulaId
+            + "') applied to project '" + projectPath + "'."), output);
+        assertTrue(output.contains("Remove the Nebula Release plugin when adopting Takt"), output);
+    }
+
     @Test
     void contributesOnlyLocalVersionCapabilitiesOnTheSupportedRuntime() throws Exception {
         writeMultiProjectFixture();
