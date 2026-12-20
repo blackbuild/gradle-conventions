@@ -21,6 +21,41 @@ choreography and authorization policy. Takt owns the calculator and fixture evid
 own clean-source and publication grants, tag creation and verification, remote tag and registry uniqueness,
 external qualification, workflows, and adoption.
 
+## Why Takt uses first-parent history
+
+Each named release line owns its lifecycle. Takt reads stage anchors and release tags along the first-parent
+history of the primary or maintenance line. A merge counts as one commit on the receiving line. Commits reachable
+only through a side parent, and tags on those commits, cannot reset the stage or replace its anchor.
+With the merge convention described above, Git follows the receiving line's previous tip at each merge.
+[Git documentation for `--first-parent`](https://git-scm.com/docs/git-log).
+
+For example, `main` is at `1.1.0-rc.5` and `release/1.0.x` releases `1.0.1` with an annotated `v1.0.1` tag.
+If the next commit on `main` is an untagged merge of that maintenance line, a clean build reports `1.1.0-rc.6`.
+The previous `main` tip is the merge's first parent, so Takt counts one more commit from the existing `1.1.0`
+candidate anchor. The side-parent `v1.0.1` cannot become `main`'s predecessor and restart its proposals at
+`1.1.0-rc.1`. The rule works the same way when maintenance receives a merge from `main`. The maintenance line
+keeps its own patch cycle even when the incoming commits carry newer primary-line tags.
+
+An explicit stage anchor records the intended core, stage, and starting commit. Protected annotated tags record
+those anchors and exact release identities. The named checkout or a validated `referenceBranch` on a detached
+checkout tells Takt which lifecycle to evaluate. With the same commit, branch context, and protected refs, a clean
+branch-derived build can reproduce the version. An eligible annotated release tag at HEAD identifies an exact clean
+rebuild independently of branch context. See [checkout context](#checkout-context-and-gradle-surface).
+
+### Why Takt uses its own calculator
+
+- **Nebula Release.** The SemVer strategy in 19.0.6 uses the nearest matching version tags from `git describe`
+  without restricting ancestry to first parents. A merged side-parent tag can therefore supply a version base.
+  Nebula Release also supplies a Gradle project version. Takt owns that version across the build and deliberately
+  [rejects the Nebula Release project plugins](#checkout-context-and-gradle-surface), even when their versions agree.
+  [Nebula's version lookup](https://github.com/nebula-plugins/nebula-release-plugin/blob/5bc67fc3bbf437c7cddbe9fb0d77b723124f21ed/src/main/groovy/nebula/plugin/release/git/semver/NearestVersionLocator.groovy#L74-L105),
+  [Git arguments](https://github.com/nebula-plugins/nebula-release-plugin/blob/5bc67fc3bbf437c7cddbe9fb0d77b723124f21ed/src/main/groovy/nebula/plugin/release/git/command/GitReadCommand.groovy#L106-L129),
+  [version assignment](https://github.com/nebula-plugins/nebula-release-plugin/blob/5bc67fc3bbf437c7cddbe9fb0d77b723124f21ed/src/main/groovy/nebula/plugin/release/git/base/ReleasePluginExtension.groovy#L65-L76).
+- **Reckon.** Reckon 2.0.0 offers credential-free version inference from local Git state. It walks the reachable
+  commit graph for base selection and counts distance across that graph, so merged side-parent tags and commits
+  can affect the result. Reckon also accepts lightweight version tags. Takt requires annotations for its lifecycle tags.
+  [Reckon 2.0.0 source archive (`GitInventorySupplier.java`)](https://git.sr.ht/~ajoberstar/reckon/archive/dda750e0952169e3337d9bd43ed5dd130d30fb83.tar.gz).
+
 ## Selecting the primary branch
 
 The primary branch defaults to `main`. This setting selects `master` when committed in the root
