@@ -33,7 +33,9 @@ Look for the originating spec, in this order:
 1. Issue references in the commit messages (`#123`, `Closes #45`, GitLab `!67`, etc.) — fetch via the workflow in `docs/agents/issue-tracker.md`.
 2. A path the user passed as an argument.
 3. A PRD/spec file under `docs/`, `specs/`, or `.scratch/` matching the branch name or feature.
-4. If nothing is found, ask the user where the spec is. If they say there isn't one, the **Spec** sub-agent will skip and report "no spec available".
+4. If nothing is found, ask the user for an accepted requirements source. For a standalone review, report
+   "no spec available" if the user confirms there is none. For [PR readiness](../../../docs/agents/pull-requests.md#review-order),
+   obtain accepted requirements and complete the Spec axis before requesting ready status.
 
 ### 3. Identify the standards sources
 
@@ -62,6 +64,9 @@ Each smell reads *what it is* → *how to fix*; match it against the diff:
 
 ### 4. Spawn both sub-agents in parallel
 
+Before spawning reviewers, confirm the Hive has recorded the [required declaration](../work-orchestrator/SKILL.md#internal-subagent-declarations)
+for the exact head and resolved comparison base. Include the declaration in each read-only review prompt.
+
 Send a single message with two `Agent` tool calls. Use the `general-purpose` subagent for both.
 
 **Standards sub-agent prompt** — include:
@@ -76,7 +81,7 @@ Send a single message with two `Agent` tool calls. Use the `general-purpose` sub
 - The path or fetched contents of the spec.
 - The brief: "Report: (a) requirements the spec asked for that are missing or partial; (b) behaviour in the diff that wasn't asked for (scope creep); (c) requirements that look implemented but where the implementation looks wrong. Quote the spec line for each finding. Under 400 words."
 
-If the spec is missing, skip the Spec sub-agent and note this in the final report.
+For a standalone review without a spec, skip the Spec sub-agent and note this in the final report.
 
 ### 5. Aggregate
 
