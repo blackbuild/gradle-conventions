@@ -110,12 +110,22 @@ and cached dependencies. The dry run shows the four signing tasks without execut
 ./gradlew --offline --dry-run :takt-version:publishPlugins :takt-ide:publishPlugins
 ```
 
-For an authorized release, configure the standard Gradle OpenPGP signatory in the release operator's external
-Gradle user home's `gradle.properties`. Keep all signing material outside the checkout. Executing a signing
-task or either module's `publishPlugins` requires a configured signatory. Gradle reports a missing signatory
-at the signing task. Plugin Publish 2.2.1 also requires separate Portal publishing credentials for upload
-and `--validate-only`. Use `--dry-run` for credential-free inspection.
-[Gradle signatory setup](https://docs.gradle.org/current/userguide/signing_plugin.html#sec:signatory_credentials).
+For an authorized release, supply the same environment variables to both modules. Keep their values outside
+the checkout. The release operator can inject them with 1Password CLI or a release job's secret store.
+
+| Environment variable | Used for |
+| --- | --- |
+| `SIGNING_KEY` | ASCII-armored OpenPGP private signing key |
+| `SIGNING_PASSWORD` | Passphrase for the signing key |
+| `GRADLE_PUBLISH_KEY` | Gradle Plugin Portal API key |
+| `GRADLE_PUBLISH_SECRET` | Gradle Plugin Portal API secret |
+
+Supply both signing variables together. When both are unset or empty, Gradle can use its standard OpenPGP
+settings from the release operator's external Gradle user home. Executing a signing task or either module's
+`publishPlugins` requires a configured signatory. Plugin Publish 2.2.1 requires the Portal credentials for
+upload and `--validate-only`. Use `--dry-run` for credential-free inspection.
+[Gradle Signing setup](https://docs.gradle.org/current/userguide/signing_plugin.html#sec:signatory_credentials)
+and [Plugin Portal credential setup](https://plugins.gradle.org/docs/publish-plugin#local-setup).
 
 ## First-adopter handoff
 
