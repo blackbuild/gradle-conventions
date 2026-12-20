@@ -24,6 +24,6 @@ The assigned worker may always contact its Hive after completion to request reco
 
 ## Tracker and delivery lifecycle
 
-Read tracker and PR state before recommending work. Creating or changing an issue, PR, label, milestone, release, workflow, registry, or remote branch is a remote delivery action and requires explicit human authority. A draft PR may be opened only when that authority is supplied, validation is complete, and it names the tracker relationship honestly: `Closes #n` only if merge fully completes the accepted issue; otherwise use `Related: #n` or no issue reference.
+Read tracker and PR state before recommending work. Creating or changing an issue, PR, label, milestone, release, workflow, registry, or remote branch is a remote delivery action and requires explicit human authority. Follow the [pull request review order](docs/agents/pull-requests.md#review-order) before opening or marking a PR ready. A PR requires that authority, completed validation, and an accurate tracker relationship: `Closes #n` only if merge fully completes the accepted issue; otherwise use `Related: #n` or no issue reference.
 
 Cross-repository rollout always remains a human decision in each adapter repository. Do not infer authorization from a shared policy, a successful local test, authentication, or a prior delivery channel.

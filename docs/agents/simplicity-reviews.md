@@ -8,7 +8,7 @@
 
 Simplicity review is the default independent review axis for a substantive Gradle Conventions change. It extends the existing Standards and Spec review; it never replaces, weakens, or supplies their findings. This is a local default, not an upstream always-active global mode, a release gate, or authorization to change an accepted requirement.
 
-Treat a change as substantive when it introduces or substantially revises a plugin seam, public Gradle behavior, dependency, cross-cutting build configuration, review/process policy, or multiple interacting mechanisms. Run Simplicity before handoff or pull-request delivery for every substantive change.
+Treat a change as substantive when it introduces or substantially revises a plugin seam, public Gradle behavior, dependency, cross-cutting build configuration, review/process policy, or multiple interacting mechanisms. Run Simplicity for every substantive change before declaring it ready for handoff or marking its PR ready. The [pull request review order](pull-requests.md#review-order) allows an authorized early draft while review is pending.
 
 A coordinator may exempt a routine mechanical edit, generated-content update, or small single-purpose documentation correction when a review cannot plausibly improve the outcome. The exemption must be recorded in the review receipt with the exact head and concrete reason. “Too small” alone is not sufficient for a substantive change.
 

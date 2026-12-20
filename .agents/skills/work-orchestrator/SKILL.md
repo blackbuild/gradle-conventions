@@ -105,9 +105,14 @@ When a worker reaches `(ready:PR)`, its final callback must also contain a conci
 
 When Mobile Mode is active, make that brief a skimmable, vertical review brief rather than a link to the app diff or a prose wall. State the changed behavior, key file groups, validation, risks, and the exact desktop-review focus. Mobile reading may establish context or a short confirmation, but a full desktop diff review and every normal safety and release gate remain required.
 
-### 4a. Select tracker impact before a draft pull request
+### 4a. Verify review and tracker impact before pull-request delivery
 
-Every `(ready:PR)` callback must state a **tracker impact** with two fields: issue relationship (`none`, `related issue`,
+Follow the [repository review order](../../../docs/agents/pull-requests.md#review-order). A `(ready:PR)` callback
+includes the independent multi-axis review receipt and the disposition of findings for the proposed head. A worker
+seeking explicit authorization for an early draft reports the pending review and waits for the required review before
+requesting ready status.
+
+Before any PR is opened, including an early draft, record **tracker impact** with two fields: issue relationship (`none`, `related issue`,
 or `closure candidate`) and curation impact (`none`, `feature pull-request update`, or `bounded follow-up`). It names the
 affected issue(s), whether the assigned outcome changes a release gate, dependency, owner, acceptance status, or
 published release fact, and the evidence for that assessment.
@@ -161,7 +166,7 @@ Apply these local overlays and exclusions: {{scope_overlays}}.
 
 Follow the repository-local work-orchestrator skill. Refresh without mutation; keep execution state, delivery state, and external conditions separate. Render a compact graph only when dependencies need it, followed by a concise decision table; in Mobile Mode use compact vertical sections with no Mermaid or wide tables. Recommend model/reasoning before creating user-visible work, wait for explicit selection or authorization, record each created task, and reconcile callback reports with live evidence. At task creation or material scope change, perform the skill's non-blocking cross-orchestrator impact triage exactly once per unchanged candidate.
 
-When a worker reaches `(ready:PR)`, require its final callback to include a concise review/change brief: two to five outcome bullets; key files grouped as implementation, tests, and user-facing documentation (or `none`); grouped auxiliary changes; meaningful validation; and review focus or compatibility risk (or `none`). In Mobile Mode it must also state behavior, risks, and the exact desktop-review focus in short labeled sections; it must not point only to an app diff. Workers request, but never self-apply, an archive-safe terminal status; the Hive applies it only after explicit final reconciliation under the repository overlay.
+When a worker reaches `(ready:PR)`, require its final callback to include the independent multi-axis review receipt and a concise review/change brief: two to five outcome bullets; key files grouped as implementation, tests, and user-facing documentation (or `none`); grouped auxiliary changes; meaningful validation; and review focus or compatibility risk (or `none`). In Mobile Mode it must also state behavior, risks, and the exact desktop-review focus in short labeled sections; it must not point only to an app diff. Workers request, but never self-apply, an archive-safe terminal status; the Hive applies it only after explicit final reconciliation under the repository overlay.
 ```
 
 ## Human-verifiable audit checklist
