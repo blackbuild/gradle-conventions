@@ -2,8 +2,8 @@
 
 - Status: Proposed for issue #1 reconciliation; implementation is not admitted by this record
 - Date: 2026-08-31
-- Related: [Gradle Conventions #1](https://github.com/blackbuild/gradle-conventions/issues/1),
-  [Gradle Conventions #4](https://github.com/blackbuild/gradle-conventions/issues/4), and
+- Related: [Gradle Conventions #1](https://github.com/blackbuild/takt/issues/1),
+  [Gradle Conventions #4](https://github.com/blackbuild/takt/issues/4), and
   [KlumAST #455](https://github.com/klum-dsl/klum-ast/issues/455)
 
 ## Outcome
@@ -180,7 +180,7 @@ unit tests.
 ## Gradle and JDK assumptions
 
 The target is one preferred Gradle 9 line, Java 17 baseline, and Java 21 support. The current Gradle Conventions wrapper is
-9.7.1, but [issue #4](https://github.com/blackbuild/gradle-conventions/issues/4) must accept the exact preferred Gradle 9
+9.7.1, but [issue #4](https://github.com/blackbuild/takt/issues/4) must accept the exact preferred Gradle 9
 version before implementation or publication. No Gradle 8.x or Gradle 7.3.3 support promise is created by this design.
 One explicitly named transition version may be added only if #4 produces evidence that the convergence plan requires it.
 

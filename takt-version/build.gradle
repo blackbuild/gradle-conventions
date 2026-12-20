@@ -84,7 +84,7 @@ tasks.named("check") {
     dependsOn(testOnJava17)
 }
 
-def sourceRepository = "https://github.com/blackbuild/gradle-conventions"
+def sourceRepository = "https://github.com/blackbuild/takt"
 
 gradlePlugin {
     website = sourceRepository
