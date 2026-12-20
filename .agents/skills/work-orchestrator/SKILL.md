@@ -96,20 +96,23 @@ Give the new task the stable short label, callback ID, a bounded outcome, local 
 
 If a task fails to report, inspect its thread before inferring status. Reconcile every report against live evidence and explain only material changes.
 
-The Hive is the sole dispatcher and authoritative worker record for this horizon. It alone records admissions,
-capacity, and completion handoffs. A worker may retain permanent authority only for the explicitly scoped local
-operations in its assignment; it cannot dispatch ordinary work. The only permitted child work is explicitly declared
-two-axis local review: before it starts, the Hive names the child, the two review axes, its scope, and its capacity
-count; its start, result, validation, and stop condition are audited in the callback/evidence record. Undeclared,
-non-review, remote, or cross-repository children are prohibited.
+The Hive is the sole dispatcher and authoritative record for user-visible work in this horizon. It records
+admissions, capacity, and completion handoffs. A worker remains accountable for its assigned outcome and operates
+within its original authority. Apply the repository's [internal subagent declaration rules](#internal-subagent-declarations)
+before starting any internal research or review.
 
 When a worker reaches `(ready:PR)`, its final callback must also contain a concise **review/change brief**. This is a review aid, not a file-by-file changelog. Include two to five outcome bullets; key files grouped as implementation, tests, and user-facing documentation (state `none` for an absent category); grouped minor or auxiliary changes; meaningful validation; and the review focus or compatibility risk (or explicit `none`). For simple work, the brief may be copied into the draft pull-request body. For complex work, it is the executive summary while the pull request retains the fuller rationale and evidence.
 
 When Mobile Mode is active, make that brief a skimmable, vertical review brief rather than a link to the app diff or a prose wall. State the changed behavior, key file groups, validation, risks, and the exact desktop-review focus. Mobile reading may establish context or a short confirmation, but a full desktop diff review and every normal safety and release gate remain required.
 
-### 4a. Select tracker impact before a draft pull request
+### 4a. Verify review and tracker impact before pull-request delivery
 
-Every `(ready:PR)` callback must state a **tracker impact** with two fields: issue relationship (`none`, `related issue`,
+Follow the [repository review order](../../../docs/agents/pull-requests.md#review-order). A `(ready:PR)` callback
+includes the independent multi-axis review receipt and the disposition of findings for the proposed head. A worker
+seeking explicit authorization for an early draft reports the pending review and waits for the required review before
+requesting ready status.
+
+Before any PR is opened, including an early draft, record **tracker impact** with two fields: issue relationship (`none`, `related issue`,
 or `closure candidate`) and curation impact (`none`, `feature pull-request update`, or `bounded follow-up`). It names the
 affected issue(s), whether the assigned outcome changes a release gate, dependency, owner, acceptance status, or
 published release fact, and the evidence for that assessment.
@@ -147,6 +150,8 @@ A ready item is a choice for the maintainer, not permission to start it. Do not 
 ### 7. Reconcile lifecycle and titles
 
 Keep a task's execution result separate from delivery state. A completed worker can retain an external delivery condition. Workers request Hive reconciliation rather than self-archiving; archive only after execution, required delivery, evidence, and human actions are complete. A safe pause records its branch, commit, validation, unresolved condition, and explicit-resume precondition.
+Use the [repository escalation rule](../../../AGENTS.md#internal-subagents-and-hive-escalation) when an assigned
+worker needs to contact its Hive for reconciliation or direction.
 
 ## Spawn template
 
@@ -161,7 +166,7 @@ Apply these local overlays and exclusions: {{scope_overlays}}.
 
 Follow the repository-local work-orchestrator skill. Refresh without mutation; keep execution state, delivery state, and external conditions separate. Render a compact graph only when dependencies need it, followed by a concise decision table; in Mobile Mode use compact vertical sections with no Mermaid or wide tables. Recommend model/reasoning before creating user-visible work, wait for explicit selection or authorization, record each created task, and reconcile callback reports with live evidence. At task creation or material scope change, perform the skill's non-blocking cross-orchestrator impact triage exactly once per unchanged candidate.
 
-When a worker reaches `(ready:PR)`, require its final callback to include a concise review/change brief: two to five outcome bullets; key files grouped as implementation, tests, and user-facing documentation (or `none`); grouped auxiliary changes; meaningful validation; and review focus or compatibility risk (or `none`). In Mobile Mode it must also state behavior, risks, and the exact desktop-review focus in short labeled sections; it must not point only to an app diff. Workers request, but never self-apply, an archive-safe terminal status; the Hive applies it only after explicit final reconciliation under the repository overlay.
+When a worker reaches `(ready:PR)`, require its final callback to include the independent multi-axis review receipt and a concise review/change brief: two to five outcome bullets; key files grouped as implementation, tests, and user-facing documentation (or `none`); grouped auxiliary changes; meaningful validation; and review focus or compatibility risk (or `none`). In Mobile Mode it must also state behavior, risks, and the exact desktop-review focus in short labeled sections; it must not point only to an app diff. Workers request, but never self-apply, an archive-safe terminal status; the Hive applies it only after explicit final reconciliation under the repository overlay.
 ```
 
 ## Human-verifiable audit checklist
@@ -179,6 +184,22 @@ Before presenting an overview or worker handoff, verify:
 ## Gradle Conventions overlay
 
 Use root `AGENTS.md`, `CONTEXT.md`, and `docs/agents/` as the local overlay. This Hive owns only this repository's convention implementation and TestKit/fixture evidence. Engineering Baseline owns shared process and authorization contracts; adapter repositories own adoption, credentials, registries, and local workflows. Bootstrap work does not implement release or documentation plugins until the Baseline contract is accepted.
+
+### Internal subagent declarations
+
+The Hive may admit internal subagents for bounded research or independent review only. Before a subagent starts,
+the Hive records a declaration naming the subagent, its bounded scope, its capacity allocation, its report format,
+its stop condition, and the ban on mutation. The declaration also includes the details for the applicable kind of work.
+
+- **Research** declares one bounded question, authoritative evidence sources, the named decision owner, and how to
+  report the evidence and its limits. Substantive repository work requiring its own user-visible assignment goes
+  through normal Hive admission.
+- **Independent review** declares the exact head and comparison base commits and names the review axes. Apply the
+  selected review skill's independence and reporting rules.
+
+Internal subagents may only read the declared evidence and return their report. They may not create or dispatch
+user-visible work, delegate recursively, or expand scope, authority, decision rights, capacity, or stop conditions.
+Record the subagent's start, report, and stop in the callback or evidence record.
 
 ## Baseline reflection
 
