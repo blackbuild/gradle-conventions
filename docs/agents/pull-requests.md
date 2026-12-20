@@ -7,8 +7,11 @@ The review covers Standards and Spec. Include Simplicity under the [local review
 
 With explicit delivery authorization, an early draft PR may be opened before independent review is complete. Before
 opening a PR as ready or marking a draft ready, complete the required independent review of the proposed head against
-its exact comparison base, reconcile the findings, and record the review receipt. If a later change materially affects
-an axis, rerun it on the new head before marking ready. For any axis whose prior evidence still applies, record why.
+its exact comparison base, reconcile the findings, and record the review receipt.
+
+After any change that materially affects a review axis, rerun that axis on the new head and update the receipt.
+This also applies after a PR is already ready, including changes made in response to external review. For any axis
+whose prior evidence still applies, record why.
 
 ## Delivery record
 
