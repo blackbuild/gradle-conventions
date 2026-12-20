@@ -1,41 +1,24 @@
 # Takt for Gradle
 
-Takt for Gradle provides opinionated Gradle convention plugins for the maintainer's projects.
+Takt provides opinionated Gradle convention plugins for the maintainer's projects. The name is pronounced
+/takt/ in German and means rhythm or cadence. English pronunciation is expected in everyday use.
 
-## Purpose and collaboration
+Takt covers conventions shared by these builds. Each consuming project owns its release workflow and publication
+decisions. Use in other projects is welcome. Contributions and feature requests are considered against the
+maintainer's projects and supported environments. [KlumAST](https://github.com/klum-dsl/klum-ast) and
+[ScHelm](https://github.com/schelm-io/schelm) are intended early qualification partners and adopters.
 
-Takt captures shared defaults for those projects behind small, reusable plugins. Its scope follows the builds it
-governs, with no goal of covering every Gradle organization or release process.
+| Plugin | What it does |
+| --- | --- |
+| [Version](takt-version/README.md) | Apply `com.blackbuild.takt.version` to calculate one project version from local Git history. |
+| [IDE preparation](takt-ide/README.md) | Apply `com.blackbuild.takt.ide` to collect opt-in IDE setup under `prepareIde`. |
 
-Use outside those projects is welcome. Contributions and feature requests are evaluated against Takt's purpose.
-A request carries no commitment to accept it or extend compatibility. Compatibility evidence covers the
-Gradle and Java versions exercised for the maintainer's projects.
+The Gradle Plugin Portal is the sole distribution target. The two plugins can be applied independently and are
+released together under one Takt version. The exercised support line is Gradle 9.7.1 with Java 17 or Java 21.
+The plugins target Java 17 bytecode.
 
-Each consuming repository decides whether and when to adopt Takt and owns its local workflows, credentials,
-registries, and publication decisions.
+## License and provenance
 
-The version calculator and IDE-preparation plugin are intentionally separate implementation artifacts. They share
-one Takt suite group, version, and release cadence, but applying or resolving one never requires the other.
-
-The Gradle Plugin Portal is the sole distribution target for the two plugins in Takt 0.1.0.
-
-- `com.blackbuild.takt.version` calculates a shared project version from local Git history.
-- `com.blackbuild.takt.ide` provides the opt-in `prepareIde` task for IDE preparation.
-
-The test tracer stays in TestKit. Publication of both plugins requires separate maintainer authorization.
-
-Governance policy and agent-skill synchronization belongs in [blackbuild/engineering-baseline](https://github.com/blackbuild/engineering-baseline). This repository may use versioned reusable GitHub workflows where appropriate, but workflow reuse does not move governance ownership here.
-
-See [ADR 0001: Publish shared Gradle convention plugins](docs/adr/0001-publish-shared-gradle-convention-plugins.md)
-and the proposed [first multi-Groovy convention-plugin seam](docs/adr/0002-first-multi-groovy-convention-plugin.md)
-and [credentials-free project-version convention seam](docs/adr/0003-credentials-free-project-version-convention.md).
-
-The [project-version convention admission brief](docs/version-plugin-production-admission.md) records the selected Takt identity and the remaining production admission work.
-
-## License
-
-Takt is licensed under the [Apache License, Version 2.0](LICENSE). The simplicity-review skill retains its
-[MIT license and attribution](.agents/skills/simplicity-review/LICENSE.txt).
-
-The code-review, codebase-design, TDD, and work-orchestrator skill directories under `.agents/skills/`, including
-their reference files, contain material from KlumAST covered by the [KlumAST MIT notice](docs/licenses/klum-ast-MIT.txt).
+Takt grew out of the Gradle Conventions project and is licensed under the [Apache License, Version 2.0](LICENSE).
+The repository retains the [KlumAST MIT notice](docs/licenses/klum-ast-MIT.txt) for adapted contributor skills and the
+[MIT license and attribution](.agents/skills/simplicity-review/LICENSE.txt) for the adapted simplicity-review skill.

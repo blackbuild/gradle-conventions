@@ -79,6 +79,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         Files.writeString(build, Files.readString(build).replace(
             "id 'com.blackbuild.takt.version'", "id 'com.blackbuild.takt.version' version '" + version + "'") + """
 
+            assert !pluginManager.hasPlugin('com.blackbuild.takt.ide')
             assert !tasks.names.contains('prepareIde')
             assert !project(':child').tasks.names.contains('prepareIde')
             """);
@@ -89,9 +90,9 @@ class ProjectVersionConventionPluginFunctionalTest {
         var runner = GradleRunner.create().withProjectDir(projectDirectory.toFile())
             .withArguments("showProjectVersions", "printVersion", "--offline", "--quiet");
         String marker = "com.blackbuild.takt.version.gradle.plugin";
-        String implementationPath = "com/blackbuild/takt/takt/" + version;
-        stageArtifact(repository, implementationPath, "takt-" + version + ".pom", "pom");
-        stageArtifact(repository, implementationPath, "takt-" + version + ".jar", "jar");
+        String implementationPath = "com/blackbuild/takt/takt-version/" + version;
+        stageArtifact(repository, implementationPath, "takt-version-" + version + ".pom", "pom");
+        stageArtifact(repository, implementationPath, "takt-version-" + version + ".jar", "jar");
         String missingMarker = runner.buildAndFail().getOutput();
         assertTrue(missingMarker.contains("com.blackbuild.takt.version:" + marker + ":" + version), missingMarker);
 

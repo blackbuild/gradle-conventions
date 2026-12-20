@@ -9,8 +9,8 @@ The Portal publishing plugin uses Gradle's Maven Publish plugin to generate mark
 metadata for the Portal upload. A separate Maven deployment is unnecessary. See the
 [Gradle Plugin Portal publishing guide](https://plugins.gradle.org/docs/publish-plugin).
 
-The [README](../README.md) opening description is the Portal project summary. The version plugin description
-explains that it calculates a shared Gradle project version from local Git history.
+The [suite README](../README.md) links to the application instructions for the
+[version](../takt-version/README.md) and [IDE preparation](../takt-ide/README.md) plugins.
 
 ## Delivered calculator and evidence
 
@@ -40,15 +40,16 @@ supersedes earlier task and input proposals in [ADR 0003](adr/0003-credentials-f
 
 ## 0.1.0 packaging and plugin interfaces
 
-The [root project](../build.gradle) and [IDE module](../takt-ide/build.gradle) both use Plugin Publish 2.2.1.
+The [version module](../takt-version/build.gradle) and [IDE module](../takt-ide/build.gradle) use Plugin Publish 2.2.1.
 Each declares its own Portal listing and uses Gradle-generated marker and implementation publications.
-The suite shares group `com.blackbuild.takt`, version `0.1.0`, and a release cadence.
+The non-published [suite root](../build.gradle) supplies group `com.blackbuild.takt` and version `0.1.0`.
+Both modules follow the suite release cadence.
 The implementation, source, and Javadoc JARs include the Apache 2.0 license, and all four POMs declare it.
 The project and source links use the current GitHub repository pending separate rename authority.
 
 The IDE plugin provides the root-only `prepareIde` task for attaching IDE setup work. Each public plugin can
 be resolved and applied independently.
-The [tracer descriptor](../src/test/plugin-resources/META-INF/gradle-plugins/com.blackbuild.takt.tracer.properties)
+The [tracer descriptor](../takt-version/src/test/plugin-resources/META-INF/gradle-plugins/com.blackbuild.takt.tracer.properties)
 and implementation are available only in the test build.
 
 Keep one deep version module in the Takt project and release lifecycle. Its depth comes
@@ -65,7 +66,7 @@ interface. [Gradle plugin marker documentation](https://docs.gradle.org/current/
 | --- | --- |
 | Suite and public description | Takt, described as Takt for Gradle |
 | GitHub repository target | `blackbuild/takt` |
-| Version implementation artifact | `com.blackbuild.takt:takt:<suite-version>` |
+| Version implementation artifact | `com.blackbuild.takt:takt-version:<suite-version>` |
 | IDE implementation artifact | `com.blackbuild.takt:takt-ide:<suite-version>` |
 | Java package prefix | `com.blackbuild.takt` |
 | Gradle plugin ID prefix | `com.blackbuild.takt.` |
@@ -92,11 +93,10 @@ The Java 17 and Java 21 test lanes both run this fixture offline.
 
 The IDE TestKit fixtures stage the generated IDE marker, implementation POM, and JAR in a separate temporary
 repository and apply the IDE plugin by ID at the suite version. That repository contains only the IDE publication.
-The fixture scripts use the selected Gradle distribution's bundled Groovy. The repository wrapper uses
-Gradle 9.7.1. The IDE fixtures can also run with Gradle 8.14.4 via `-PideTestGradle8Home`.
+See the [contributor testing guide](agents/testing.md) for running the fixture lanes.
 
 For credential-free producer verification, use the dry task graph
-`./gradlew --offline --dry-run :publishPlugins :takt-ide:publishPlugins` and inspect the generated artifacts.
+`./gradlew --offline --dry-run :takt-version:publishPlugins :takt-ide:publishPlugins` and inspect the generated artifacts.
 Plugin Publish 2.2.1 requires publishing keys for its `--validate-only` mode.
 
 ## First-adopter handoff

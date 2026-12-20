@@ -288,12 +288,7 @@ TestKit on Java 21 and `testOnJava17` launches it on Java 17. The plugin targets
 The same committed fixture checks the nested Gradle version, its JVM major version, and
 `2.0.0-rc.0` for the root, child, and `printVersion` in both lanes.
 
-```sh
-./gradlew --offline test testOnJava17 check validatePlugins
-git diff --check
-```
-
-The offline command assumes the wrapper distribution and test dependencies are already cached.
+See the [contributor testing guide](agents/testing.md) for the module verification commands.
 The POSIX TestKit audit rejects every Git invocation outside the approved argument forms for
 `rev-parse`, `rev-list`, `for-each-ref`, `symbolic-ref`, `show-ref`, `merge-base`, and
 `status` with optional locks and the filesystem monitor disabled. The convention disables Git lazy fetching

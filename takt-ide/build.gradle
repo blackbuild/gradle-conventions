@@ -18,7 +18,12 @@ tasks.withType(Jar).configureEach {
     }
 }
 
+def sourceRepository = "https://github.com/blackbuild/gradle-conventions"
+
 gradlePlugin {
+    website = sourceRepository
+    vcsUrl = sourceRepository
+
     plugins {
         ide {
             id = "com.blackbuild.takt.ide"
@@ -35,11 +40,21 @@ gradlePlugin {
     }
 }
 
-publishing.publications.withType(MavenPublication).configureEach {
-    if (name == "pluginMaven") {
-        pom {
+publishing.publications.withType(MavenPublication).configureEach { publication ->
+    pom {
+        if (publication.name == "pluginMaven") {
             name = "Takt IDE Preparation"
             description = project.description
+        }
+        url = sourceRepository
+        scm {
+            url = sourceRepository
+        }
+        licenses {
+            license {
+                name = "Apache License, Version 2.0"
+                url = "https://www.apache.org/licenses/LICENSE-2.0"
+            }
         }
     }
 }
