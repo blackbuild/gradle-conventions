@@ -1,7 +1,17 @@
+import org.gradle.plugins.signing.SigningExtension
+
 group = "com.blackbuild.takt"
 version = "0.1.0"
 
-subprojects {
-    group = rootProject.group
-    version = rootProject.version
+subprojects { subproject ->
+    subproject.group = rootProject.group
+    subproject.version = rootProject.version
+
+    subproject.pluginManager.withPlugin("signing") {
+        def signingKey = subproject.providers.environmentVariable("SIGNING_KEY").orNull
+        def signingPassword = subproject.providers.environmentVariable("SIGNING_PASSWORD").orNull
+        if (signingKey || signingPassword) {
+            subproject.extensions.getByType(SigningExtension).useInMemoryPgpKeys(signingKey ?: null, signingPassword ?: null)
+        }
+    }
 }
