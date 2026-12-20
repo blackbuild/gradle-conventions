@@ -4,8 +4,8 @@
 - Date: 2026-09-09
 - Design authority: [ADR 0003](adr/0003-credentials-free-project-version-convention.md) as updated by the
   [lifecycle decision record](version-plugin-lifecycle.md)
-- Tracking design: [#8](https://github.com/blackbuild/gradle-conventions/issues/8) (closed)
-- Delivered foundation: VERSION-1 / [#10](https://github.com/blackbuild/gradle-conventions/issues/10), via [#11](https://github.com/blackbuild/gradle-conventions/pull/11) (merged)
+- Tracking design: [#8](https://github.com/blackbuild/takt/issues/8) (closed)
+- Delivered foundation: VERSION-1 / [#10](https://github.com/blackbuild/takt/issues/10), via [#11](https://github.com/blackbuild/takt/pull/11) (merged)
 
 ## Purpose and boundaries
 
@@ -46,7 +46,7 @@ the change's normal decision process rather than adopted automatically.
 The KlumAST owner separately admits and runs a fresh Gradle 9 adapter probe after CUTOVER-1 and
 PRIMARY-LINE-1. The probe qualifies the adapter's own history, cutover refs, and version outputs on
 its actual `master` branch. Sole ownership of version assignment is a separate adapter decision. Gradle 8 remains
-unqualified. [Gradle 9 migration readiness](https://github.com/blackbuild/gradle-conventions/issues/4)
+unqualified. [Gradle 9 migration readiness](https://github.com/blackbuild/takt/issues/4)
 tracks the broader adapter evidence.
 
 ## Proposed stacked-delivery discipline

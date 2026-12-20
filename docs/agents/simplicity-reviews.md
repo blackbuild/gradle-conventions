@@ -1,6 +1,6 @@
 # Simplicity reviews
 
-- Related: [Gradle Conventions issue #5](https://github.com/blackbuild/gradle-conventions/issues/5)
+- Related: [Gradle Conventions issue #5](https://github.com/blackbuild/takt/issues/5)
 - Shared source: [Engineering Baseline issue #20](https://github.com/blackbuild/engineering-baseline/issues/20), delivered by [PR #22](https://github.com/blackbuild/engineering-baseline/pull/22)
 - Local skill: [`simplicity-review`](../../.agents/skills/simplicity-review/SKILL.md)
 

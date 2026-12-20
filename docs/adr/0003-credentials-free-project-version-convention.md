@@ -2,8 +2,8 @@
 
 - Status: Proposed for issue #8 reconciliation; implementation is not admitted by this record
 - Date: 2026-09-08
-- Related: [Gradle Conventions #8](https://github.com/blackbuild/gradle-conventions/issues/8),
-  [Gradle Conventions #4](https://github.com/blackbuild/gradle-conventions/issues/4), and
+- Related: [Gradle Conventions #8](https://github.com/blackbuild/takt/issues/8),
+  [Gradle Conventions #4](https://github.com/blackbuild/takt/issues/4), and
   [KlumAST #455](https://github.com/klum-dsl/klum-ast/issues/455)
 
 ## Outcome

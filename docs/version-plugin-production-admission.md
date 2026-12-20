@@ -14,9 +14,9 @@ The [suite README](../README.md) links to the application instructions for the
 
 ## Delivered calculator and evidence
 
-[VERSION-9 PR #22](https://github.com/blackbuild/gradle-conventions/pull/22) merged at
-`e33f49e9210321d8da55ebf7ef1570c9842767e2`. [Design issue #8](https://github.com/blackbuild/gradle-conventions/issues/8)
-is closed. [Gradle 9 migration-readiness issue #4](https://github.com/blackbuild/gradle-conventions/issues/4) is open and
+[VERSION-9 PR #22](https://github.com/blackbuild/takt/pull/22) merged at
+`e33f49e9210321d8da55ebf7ef1570c9842767e2`. [Design issue #8](https://github.com/blackbuild/takt/issues/8)
+is closed. [Gradle 9 migration-readiness issue #4](https://github.com/blackbuild/takt/issues/4) is open and
 governs adapter readiness. The [lifecycle record](version-plugin-lifecycle.md) gives the implemented rules and
 supersedes earlier task and input proposals in [ADR 0003](adr/0003-credentials-free-project-version-convention.md).
 
@@ -45,7 +45,8 @@ Each declares its own Portal listing and uses Gradle-generated marker and implem
 The non-published [suite root](../build.gradle) supplies group `com.blackbuild.takt` and version `0.1.0`.
 Both modules follow the suite release cadence.
 The implementation, source, and Javadoc JARs include the Apache 2.0 license, and all four POMs declare it.
-The project and source links use the current GitHub repository pending separate rename authority.
+Both Portal listings and the implementation and marker POMs point to the canonical
+[Takt repository](https://github.com/blackbuild/takt) for project and source links.
 
 The IDE plugin provides the root-only `prepareIde` task for attaching IDE setup work. Each public plugin can
 be resolved and applied independently.
@@ -65,7 +66,7 @@ interface. [Gradle plugin marker documentation](https://docs.gradle.org/current/
 | Surface | Accepted name |
 | --- | --- |
 | Suite and public description | Takt, described as Takt for Gradle |
-| GitHub repository target | `blackbuild/takt` |
+| GitHub repository | `blackbuild/takt` |
 | Version implementation artifact | `com.blackbuild.takt:takt-version:<suite-version>` |
 | IDE implementation artifact | `com.blackbuild.takt:takt-ide:<suite-version>` |
 | Java package prefix | `com.blackbuild.takt` |
@@ -77,7 +78,7 @@ interface. [Gradle plugin marker documentation](https://docs.gradle.org/current/
 
 The accepted name applies to the whole suite.
 [ADR 0001](adr/0001-publish-shared-gradle-convention-plugins.md) and ADR 0003 record the basis for suite placement.
-The GitHub repository rename requires separate delivery authority. Existing issue and PR links record historical evidence.
+The maintainer renamed the GitHub repository to `blackbuild/takt`. The issue and PR links record historical evidence.
 
 Before publication, confirm control of both plugin IDs and their marker and implementation coordinates on the
 Gradle Plugin Portal and check that 0.1.0 is available for both. Before adoption, check for adapter task and
