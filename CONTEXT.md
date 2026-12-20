@@ -1,22 +1,29 @@
 # Takt context
 
-This repository owns reusable, versioned binary Gradle convention plugins and the tests and fixtures that establish their supported behaviour. It is deliberately a product repository: it does not own organization-wide process or any consuming repository's local deployment decisions.
+Takt owns reusable, versioned binary Gradle convention plugins for the maintainer's projects. It is the product
+repository for the implementation, consumer interfaces, Gradle TestKit fixtures, and compatibility evidence.
 
-## Ownership
+## Suite
 
-- **Engineering Baseline** owns the shared release choreography and capability contract, authorization policy, versioned documentation contract, Central-resilience policy, and shared skill/process guidance.
-- **Takt** owns plugin implementation, plugin interfaces, Gradle TestKit functional coverage, compatibility fixtures, and its independent versioned release evidence once the Baseline contract is accepted.
-- **Repository adapters** (including library and Jenkins utility repositories) own their local workflows, credentials, registries, configuration, and decisions to adopt or roll out a convention release.
+The root project assigns the suite group and version. Two sibling modules follow a shared release cadence and
+each produce their own Gradle Plugin Portal marker and implementation artifacts.
 
-No boundary transfers credentials or authority. Cross-repository rollout, remote delivery, publication, releases, and changes to workflows, registries, secrets, or environments require explicit human authorization in the owning context.
+- [`takt-version`](takt-version/README.md) owns the local Git version calculator exposed as `com.blackbuild.takt.version`.
+- [`takt-ide`](takt-ide/README.md) owns the opt-in IDE preparation task exposed as `com.blackbuild.takt.ide`.
 
-## Current admission boundary
+Each module resolves and applies independently. The [production admission brief](docs/version-plugin-production-admission.md)
+records the Takt 0.1.0 scope and delivery conditions.
 
-Bootstrap is the only admitted work. Do not implement release or documentation convention plugins until Engineering Baseline has accepted the shared contract covering:
+## Ownership and delivery
 
-1. release choreography and plugin capability;
-2. release authorization and credential boundary;
-3. versioned documentation;
-4. release budget and Central-resilience policy.
+- **Engineering Baseline** owns shared release choreography, capability and authorization policy, versioned documentation,
+  Central-resilience policy, and shared process guidance.
+- **Takt** owns the plugin implementation and interfaces, Gradle TestKit evidence, and qualification of its versioned
+  artifacts for the Gradle Plugin Portal.
+- **Repository adapters** own local readiness, configuration, workflows, credentials, registries, release actions,
+  and their adoption, rollout, and rollback decisions.
 
-The first admitted tracer after that acceptance is a tiny binary plugin with a Gradle TestKit fixture. It handles no credentials, publication, or adapter rollout.
+Takt's version calculation and local preflight read Git state. Adapters own publication, tagging, and remote checks
+for their own releases. Local verification of Takt artifacts is distinct from Portal publication. Remote delivery,
+publication, releases, and changes to workflows, registries, credentials, or environments require explicit human
+authorization in the owning context. Each adapter adoption requires its owner's decision.
