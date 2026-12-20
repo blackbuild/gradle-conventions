@@ -10,7 +10,7 @@ One repository is one product with one lifecycle. Root, subprojects, and artifac
 Version calculation is reproducible for a commit, its branch context, and its protected lifecycle refs.
 Development identities contain `+<full SHA>`. Milestone, RC, and final identities have no build metadata.
 A released version has an immutable annotated `v<version>` tag pointing to the same commit. Annotation can
-link to qualification evidence. Signing is optional future work.
+link to qualification evidence. Tag signing is optional future work.
 
 Protect the first-parent history of the primary branch and each `release/<major>.<minor>.x` line. Integrations preserve
 the previous named-line tip as first parent. Merging the line into a feature and fast-forwarding that feature

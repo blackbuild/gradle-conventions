@@ -1,5 +1,6 @@
 plugins {
     id "com.gradle.plugin-publish"
+    id "signing"
 }
 
 description = "Provides an opt-in task for IDE preparation in a Gradle build."

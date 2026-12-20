@@ -1,6 +1,7 @@
 plugins {
     id "java-gradle-plugin"
     id "com.gradle.plugin-publish"
+    id "signing"
 }
 
 description = "Calculates a shared Gradle project version from local Git history."

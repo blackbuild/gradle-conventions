@@ -95,9 +95,27 @@ The IDE TestKit fixtures stage the generated IDE marker, implementation POM, and
 repository and apply the IDE plugin by ID at the suite version. That repository contains only the IDE publication.
 See the [contributor testing guide](agents/testing.md) for running the fixture lanes.
 
-For credential-free producer verification, use the dry task graph
-`./gradlew --offline --dry-run :takt-version:publishPlugins :takt-ide:publishPlugins` and inspect the generated artifacts.
-Plugin Publish 2.2.1 requires publishing keys for its `--validate-only` mode.
+## Publication signing
+
+Both modules apply Gradle Signing. Plugin Publish 2.2.1 wires Gradle's signing tasks into each module's
+`publishPlugins` and includes the generated OpenPGP signatures for the implementation and marker publications
+in the Portal upload. Verify the signed artifacts through the Portal after an authorized release.
+[Gradle publishing guide](https://docs.gradle.org/current/userguide/publishing_gradle_plugins.html)
+and [Plugin Portal signing guide](https://plugins.gradle.org/docs/publish-plugin#signing-plugin).
+
+Run checks, TestKit, archive and metadata tasks, and the Portal dry run with a credential-free Gradle user home
+and cached dependencies. The dry run shows the four signing tasks without executing them.
+
+```sh
+./gradlew --offline --dry-run :takt-version:publishPlugins :takt-ide:publishPlugins
+```
+
+For an authorized release, configure the standard Gradle OpenPGP signatory in the release operator's external
+Gradle user home's `gradle.properties`. Keep all signing material outside the checkout. Executing a signing
+task or either module's `publishPlugins` requires a configured signatory. Gradle reports a missing signatory
+at the signing task. Plugin Publish 2.2.1 also requires separate Portal publishing credentials for upload
+and `--validate-only`. Use `--dry-run` for credential-free inspection.
+[Gradle signatory setup](https://docs.gradle.org/current/userguide/signing_plugin.html#sec:signatory_credentials).
 
 ## First-adopter handoff
 
@@ -113,9 +131,9 @@ owner-selected version-assignment integration. Applying it in an adapter require
 | --- | --- |
 | Takt maintainer | Review local marker and artifact evidence and separately authorize Portal publication of Takt 0.1.0 through its owning release process. |
 | Engineering Baseline | Own shared release choreography, authorization and credential policy, versioned documentation and Central-resilience policy. |
-| Owning release operators | Obtain explicit authority to publish to the Gradle Plugin Portal. Credential and signing arrangements and the release workflow remain separate release work under the shared policy. |
+| Owning release operators | Obtain explicit authority to publish to the Gradle Plugin Portal. Supply the external signing material and Portal publishing credentials for the authorized release under the shared policy. |
 | Individual adapter owners | Choose whether and when to adopt. Own local readiness, configuration, workflows, credentials, signing, registries, release guards, rollout and rollback. |
 
-This brief and the local fixture exclude publication, Portal or Central uploads, credentials,
-signing, workflow changes, release or tag mutation, and adopter rollout. The
+Local verification runs without credentials or signature generation. Publication, workflow changes,
+release or tag mutation, and adopter rollout require separate authority. The
 [repository context](../CONTEXT.md) and [implementation plan](version-plugin-implementation-plan.md) govern scope.
