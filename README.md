@@ -1,4 +1,6 @@
-# Takt for Gradle
+# <img src="docs/assets/takt-logo.svg" alt="Takt" width="200">
+
+## for Gradle
 
 Takt provides opinionated Gradle convention plugins for the maintainer's projects. The name is pronounced
 /takt/ in German and means rhythm or cadence. English pronunciation is expected in everyday use.
