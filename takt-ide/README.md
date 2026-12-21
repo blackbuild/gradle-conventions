@@ -1,6 +1,12 @@
 # Takt IDE Preparation
 
-Apply the plugin in the root build script. This example uses the first planned Plugin Portal version.
+Takt IDE provides a single, root-level task to collect IDE-specific tasks from various other plugins. For example, KlumAST provides a `generateIdeResources` task to generate IDE mirrors for the DSL model, providing code completion and navigation support in the IDE. Other tasks can generate gdsl-files or JSON-schema files and their linking out of source code. Instead of needing to remember all those tasks, Takt aware plugins can either link them automatically, or a user can link them manually to `prepareIde`.
+
+This is especially useful when combined with file-watching capabilities of either the IDE or Gradle's `--continuous` mode, keeping the IDE up to date with the model without manual intervention.
+
+## Usage
+
+Apply the plugin in the root build script. 
 
 ```groovy
 plugins {
