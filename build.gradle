@@ -35,13 +35,14 @@ subprojects { subproject ->
                 }
 
                 // Plugin Publish 2.2.1 uploads the normalized implementation publication.
-                def portalArtifacts = portalTask.normalizedMavenPublication.get().allArtifacts.collectEntries { artifact ->
+                def artifacts = portalTask.normalizedMavenPublication.get().allArtifacts
+                def portalArtifacts = artifacts.collectEntries { artifact ->
                     def classifier = artifact.classifier ? "-${artifact.classifier}" : ""
                     [("${classifier}.${artifact.extension}".toString()): artifact.file]
                 }
                 def payloads = [".pom", ".module", ".jar", "-sources.jar", "-javadoc.jar"]
                 def expectedArtifacts = (payloads + payloads.collect { it + ".asc" }) as Set
-                if (portalArtifacts.keySet() != expectedArtifacts) {
+                if (artifacts.size() != expectedArtifacts.size() || portalArtifacts.keySet() != expectedArtifacts) {
                     throw new GradleException("Plugin Portal publication requires five implementation payloads and their signatures for ${artifactId}.")
                 }
 
