@@ -134,7 +134,7 @@ with all optional checksum sidecars present. The receiver maintains repository i
 bundle_dir=$(mktemp -d)
 (
   cd build/central-repository/0.1.1
-  zip -q -X -r "$bundle_dir/takt-0.1.1.zip" \
+  zip -q -X -D -r "$bundle_dir/takt-0.1.1.zip" \
     com/blackbuild/takt/takt-version/0.1.1 \
     com/blackbuild/takt/takt-ide/0.1.1 \
     com/blackbuild/takt/version/com.blackbuild.takt.version.gradle.plugin/0.1.1 \
@@ -158,9 +158,14 @@ payload is identical.
    publisher token and `USER_MANAGED`. [Central deployment states](https://central.sonatype.org/publish/publish-portal-api/)
 2. With Portal authority, submit the authorized modules from the same checkout and preserved
    outputs (or follow the specific Gradle support disposition). Use `GRADLE_PUBLISH_KEY` and
-   `GRADLE_PUBLISH_SECRET` from the external secret store and the same approved signatory. Confirm
-   the signed outputs still match the frozen manifest before submission. Run one module at a time
-   and record each response and review state. `--validate-only` also requires the Portal credentials.
+   `GRADLE_PUBLISH_SECRET` from the external secret store and the same approved signatory. Verify
+   the local Central files still match the frozen manifest. After the publication dependencies run,
+   each `publishPlugins` task compares its five implementation payloads and five signatures with
+   the corresponding local Central files before upload. Preserve the Central files if a dependency
+   regenerates an output. Restore the frozen Gradle publication outputs or stop and reconcile any
+   mismatch. Verify markers independently at resolve-back because the Portal client sends the
+   implementation publication and plugin declarations. Run one module at a time and record each
+   response and review state. `--validate-only` also requires the Portal credentials.
    [Portal credentials](https://plugins.gradle.org/docs/publish-plugin#local-setup)
 
 ```sh

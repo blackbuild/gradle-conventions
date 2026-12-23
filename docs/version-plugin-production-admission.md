@@ -97,8 +97,8 @@ See the [contributor testing guide](agents/testing.md) for running the fixture l
 
 ## Publication signing
 
-Both modules apply Gradle Signing. The Central bundle and Portal upload use the same Maven publications
-and signing tasks. The [release runbook](takt-0.1.1-release.md#3-freeze-the-signed-final-payload) defines
+Both modules apply Gradle Signing. The Portal upload uses the same signed implementation bytes as the
+Central bundle. The [release runbook](takt-0.1.1-release.md#3-freeze-the-signed-final-payload) defines
 the local file repository, external signing setup and the manifest required across both channels.
 
 ## First-adopter handoff

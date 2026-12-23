@@ -1,3 +1,5 @@
+import java.nio.file.Files
+
 import org.gradle.plugins.signing.Sign
 import org.gradle.plugins.signing.SigningExtension
 
@@ -24,10 +26,31 @@ subprojects { subproject ->
             website = sourceRepository
             vcsUrl = sourceRepository
         }
+        def artifactId = subproject.name
+        def groupPath = subproject.group.toString().replace('.', '/')
         subproject.tasks.named("publishPlugins") {
-            doFirst {
+            doFirst { portalTask ->
                 if (releaseVersion != releaseCore) {
                     throw new GradleException("Plugin Portal publication requires -Ptakt.releaseVersion=${releaseCore}.")
+                }
+
+                // Plugin Publish 2.2.1 uploads the normalized implementation publication.
+                def portalArtifacts = portalTask.normalizedMavenPublication.get().allArtifacts.collectEntries { artifact ->
+                    def classifier = artifact.classifier ? "-${artifact.classifier}" : ""
+                    [("${classifier}.${artifact.extension}".toString()): artifact.file]
+                }
+                def payloads = [".pom", ".module", ".jar", "-sources.jar", "-javadoc.jar"]
+                def expectedArtifacts = (payloads + payloads.collect { it + ".asc" }) as Set
+                if (portalArtifacts.keySet() != expectedArtifacts) {
+                    throw new GradleException("Plugin Portal publication requires five implementation payloads and their signatures for ${artifactId}.")
+                }
+
+                def frozenDirectory = centralRepository.get().dir("${groupPath}/${artifactId}/${releaseVersion}")
+                portalArtifacts.each { suffix, upload ->
+                    def frozen = frozenDirectory.file("${artifactId}-${releaseVersion}${suffix}").asFile
+                    if (!upload.isFile() || !frozen.isFile() || Files.mismatch(upload.toPath(), frozen.toPath()) != -1) {
+                        throw new GradleException("Plugin Portal input ${upload.name} must match the frozen Central file at ${frozen}.")
+                    }
                 }
             }
         }
