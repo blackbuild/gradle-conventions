@@ -13,8 +13,10 @@ Use in other projects is welcome. Contributions and feature requests are conside
 | [Version](takt-version/README.md) | Apply `com.blackbuild.takt.version` to calculate one project version from local Git history. |
 | [IDE preparation](takt-ide/README.md) | Apply `com.blackbuild.takt.ide` to collect opt-in IDE setup under `prepareIde`. |
 
-The Gradle Plugin Portal is currently the sole distribution target. The two plugins can be applied independently and are
-released together under one Takt version. The exercised support line is Gradle 9.7.1 with Java 17 or Java 21.
+Use the Gradle Plugin Portal to resolve either plugin independently. The 0.1.1 release plan requires the matching
+marker and implementation artifacts in Maven Central, which backs the Portal's Maven endpoint when it redirects.
+The [release runbook](docs/takt-0.1.1-release.md) records the current availability and release gates.
+Both plugins share one release version. The exercised support line is Gradle 9.7.1 with Java 17 or Java 21.
 The plugins target Java 17 bytecode.
 
 ## What's in the name

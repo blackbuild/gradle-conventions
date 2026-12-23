@@ -9,22 +9,7 @@ repositories {
     mavenCentral()
 }
 
-tasks.named("compileJava", JavaCompile) {
-    options.release = 17
-}
-
-tasks.withType(Jar).configureEach {
-    from(rootProject.file("LICENSE")) {
-        into("META-INF")
-    }
-}
-
-def sourceRepository = "https://github.com/blackbuild/takt"
-
 gradlePlugin {
-    website = sourceRepository
-    vcsUrl = sourceRepository
-
     plugins {
         ide {
             id = "com.blackbuild.takt.ide"
@@ -42,20 +27,10 @@ gradlePlugin {
 }
 
 publishing.publications.withType(MavenPublication).configureEach { publication ->
-    pom {
-        if (publication.name == "pluginMaven") {
+    if (publication.name == "pluginMaven") {
+        pom {
             name = "Takt IDE Preparation"
             description = project.description
-        }
-        url = sourceRepository
-        scm {
-            url = sourceRepository
-        }
-        licenses {
-            license {
-                name = "Apache License, Version 2.0"
-                url = "https://www.apache.org/licenses/LICENSE-2.0"
-            }
         }
     }
 }

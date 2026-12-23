@@ -10,22 +10,6 @@ repositories {
     mavenCentral()
 }
 
-java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(17)
-    }
-}
-
-tasks.withType(JavaCompile).configureEach {
-    options.release = 17
-}
-
-tasks.withType(Jar).configureEach {
-    from(rootProject.file("LICENSE")) {
-        into("META-INF")
-    }
-}
-
 dependencies {
     testImplementation(platform("org.junit:junit-bom:5.13.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
@@ -84,12 +68,7 @@ tasks.named("check") {
     dependsOn(testOnJava17)
 }
 
-def sourceRepository = "https://github.com/blackbuild/takt"
-
 gradlePlugin {
-    website = sourceRepository
-    vcsUrl = sourceRepository
-
     plugins {
         projectVersion {
             id = "com.blackbuild.takt.version"
@@ -107,20 +86,10 @@ gradlePlugin {
 }
 
 publishing.publications.withType(MavenPublication).configureEach { publication ->
-    pom {
-        if (publication.name == "pluginMaven") {
+    if (publication.name == "pluginMaven") {
+        pom {
             name = "Takt Project Version"
             description = project.description
-        }
-        url = sourceRepository
-        scm {
-            url = sourceRepository
-        }
-        licenses {
-            license {
-                name = "Apache License, Version 2.0"
-                url = "https://www.apache.org/licenses/LICENSE-2.0"
-            }
         }
     }
 }

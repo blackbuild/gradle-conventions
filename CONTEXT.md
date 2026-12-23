@@ -12,18 +12,18 @@ each produce their own Gradle Plugin Portal marker and implementation artifacts.
 - [`takt-ide`](takt-ide/README.md) owns the opt-in IDE preparation task exposed as `com.blackbuild.takt.ide`.
 
 Each module resolves and applies independently. The [production admission brief](docs/version-plugin-production-admission.md)
-records the Takt 0.1.0 scope and delivery conditions.
+records the plugin scope and delivery conditions.
 
 ## Ownership and delivery
 
 - **Engineering Baseline** owns shared release choreography, capability and authorization policy, versioned documentation,
   Central-resilience policy, and shared process guidance.
 - **Takt** owns the plugin implementation and interfaces, Gradle TestKit evidence, and qualification of its versioned
-  artifacts for the Gradle Plugin Portal.
+  artifacts for the Gradle Plugin Portal and Maven Central.
 - **Repository adapters** own local readiness, configuration, workflows, credentials, registries, release actions,
   and their adoption, rollout, and rollback decisions.
 
 Takt's version calculation and local preflight read Git state. Adapters own publication, tagging, and remote checks
-for their own releases. Local verification of Takt artifacts is distinct from Portal publication. Remote delivery,
+for their own releases. Takt's local artifact verification precedes registry delivery. Remote delivery,
 publication, releases, and changes to workflows, registries, credentials, or environments require explicit human
 authorization in the owning context. Each adapter adoption requires its owner's decision.
