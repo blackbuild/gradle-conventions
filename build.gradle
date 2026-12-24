@@ -2,4 +2,10 @@
 
 plugins {
     id "takt.build-conventions"
+    id "com.blackbuild.takt.version" version "0.1.1" apply false
+}
+
+// Explicit release builds still use the bootstrap version selection.
+if (!providers.gradleProperty("takt.releaseVersion").present) {
+    pluginManager.apply("com.blackbuild.takt.version")
 }

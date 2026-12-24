@@ -42,8 +42,9 @@ supersedes earlier task and input proposals in [ADR 0003](adr/0003-credentials-f
 
 The [version module](../takt-version/build.gradle) and [IDE module](../takt-ide/build.gradle) use Plugin Publish 2.2.1.
 Each declares its own Portal listing and uses Gradle-generated marker and implementation publications.
-The non-published root and both plugin modules apply the [local build convention](../buildSrc/src/main/groovy/takt.build-conventions.gradle)
-for group `com.blackbuild.takt` and one suite version.
+The non-published root applies the version plugin for ordinary builds. The root and both modules use the
+[local build convention](../buildSrc/src/main/groovy/takt.build-conventions.gradle) for group
+`com.blackbuild.takt` and explicit bootstrap release versions.
 Both modules follow the suite release cadence.
 The implementation, source, and Javadoc JARs include the Apache 2.0 license, and all four POMs declare it.
 Both Portal listings and the implementation and marker POMs point to the canonical
