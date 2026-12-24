@@ -1,0 +1,59 @@
+import java.nio.file.Files
+
+import org.gradle.plugins.signing.Sign
+import org.gradle.plugins.signing.SigningExtension
+
+def releaseVersion = providers.gradleProperty("takt.releaseVersion").orNull
+def centralRepository = layout.settingsDirectory.dir("build/central-repository/${releaseVersion}")
+
+if (releaseVersion != null) {
+    publishing.repositories {
+        maven {
+            name = "centralBundle"
+            url = centralRepository
+        }
+    }
+}
+
+def artifactId = project.name
+def groupPath = group.toString().replace('.', '/')
+tasks.named("publishPlugins") {
+    doFirst { portalTask ->
+        if (releaseVersion == null || releaseVersion.contains("-rc.")) {
+            throw new GradleException("Plugin Portal publication requires the final -Ptakt.releaseVersion.")
+        }
+
+        // Plugin Publish 2.2.1 uploads the normalized implementation publication.
+        def artifacts = portalTask.normalizedMavenPublication.get().allArtifacts
+        def portalArtifacts = artifacts.collectEntries { artifact ->
+            def classifier = artifact.classifier ? "-${artifact.classifier}" : ""
+            [("${classifier}.${artifact.extension}".toString()): artifact.file]
+        }
+        def payloads = [".pom", ".module", ".jar", "-sources.jar", "-javadoc.jar"]
+        def expectedArtifacts = (payloads + payloads.collect { it + ".asc" }) as Set
+        if (artifacts.size() != expectedArtifacts.size() || portalArtifacts.keySet() != expectedArtifacts) {
+            throw new GradleException("Plugin Portal publication requires five implementation payloads and their signatures for ${artifactId}.")
+        }
+
+        def frozenDirectory = centralRepository.dir("${groupPath}/${artifactId}/${releaseVersion}")
+        portalArtifacts.each { suffix, upload ->
+            def frozen = frozenDirectory.file("${artifactId}-${releaseVersion}${suffix}").asFile
+            if (!upload.isFile() || !frozen.isFile() || Files.mismatch(upload.toPath(), frozen.toPath()) != -1) {
+                throw new GradleException("Plugin Portal input ${upload.name} must match the frozen Central file at ${frozen}.")
+            }
+        }
+    }
+}
+
+tasks.withType(Sign).configureEach {
+    def signingKey = providers.environmentVariable("SIGNING_KEY").orNull
+    def signingPassword = providers.environmentVariable("SIGNING_PASSWORD").orNull
+    if (signingKey || signingPassword) {
+        project.extensions.getByType(SigningExtension).useInMemoryPgpKeys(signingKey ?: null, signingPassword ?: null)
+    }
+    doFirst {
+        if (releaseVersion == null) {
+            throw new GradleException("Signing requires an explicit -Ptakt.releaseVersion.")
+        }
+    }
+}

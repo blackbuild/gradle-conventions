@@ -5,8 +5,9 @@ repository for the implementation, consumer interfaces, Gradle TestKit fixtures,
 
 ## Suite
 
-The root project assigns the suite group and version. Two sibling modules follow a shared release cadence and
-each produce their own Gradle Plugin Portal marker and implementation artifacts.
+The [local build convention](buildSrc/src/main/groovy/takt.build-conventions.gradle) supplies the common suite
+group and version. The root and both sibling modules apply it explicitly. Both modules follow a shared
+release cadence and each produce their own Gradle Plugin Portal marker and implementation artifacts.
 
 - [`takt-version`](takt-version/README.md) owns the local Git version calculator exposed as `com.blackbuild.takt.version`.
 - [`takt-ide`](takt-ide/README.md) owns the opt-in IDE preparation task exposed as `com.blackbuild.takt.ide`.

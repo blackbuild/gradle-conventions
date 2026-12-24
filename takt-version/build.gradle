@@ -2,6 +2,7 @@ plugins {
     id "java-gradle-plugin"
     id "com.gradle.plugin-publish"
     id "signing"
+    id "takt.build-conventions"
 }
 
 description = "Calculates a shared Gradle project version from local Git history."

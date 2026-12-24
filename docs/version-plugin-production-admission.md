@@ -42,7 +42,8 @@ supersedes earlier task and input proposals in [ADR 0003](adr/0003-credentials-f
 
 The [version module](../takt-version/build.gradle) and [IDE module](../takt-ide/build.gradle) use Plugin Publish 2.2.1.
 Each declares its own Portal listing and uses Gradle-generated marker and implementation publications.
-The non-published [suite root](../build.gradle) supplies group `com.blackbuild.takt` and one suite version.
+The non-published root and both plugin modules apply the [local build convention](../buildSrc/src/main/groovy/takt.build-conventions.gradle)
+for group `com.blackbuild.takt` and one suite version.
 Both modules follow the suite release cadence.
 The implementation, source, and Javadoc JARs include the Apache 2.0 license, and all four POMs declare it.
 Both Portal listings and the implementation and marker POMs point to the canonical
@@ -98,8 +99,10 @@ See the [contributor testing guide](agents/testing.md) for running the fixture l
 ## Publication signing
 
 Both modules apply Gradle Signing. The Portal upload uses the same signed implementation bytes as the
-Central bundle. The [release runbook](takt-0.1.1-release.md#3-freeze-the-signed-final-payload) defines
-the local file repository, external signing setup and the manifest required across both channels.
+Central bundle. The [release convention](../buildSrc/src/main/groovy/takt.release.gradle) configures
+the local Maven repository and pre-upload verification. The
+[release runbook](takt-0.1.1-release.md#3-freeze-the-signed-final-payload) defines the external signing
+setup and the manifest required across both channels.
 
 ## First-adopter handoff
 
