@@ -6,11 +6,12 @@ This is especially useful when combined with file-watching capabilities of eithe
 
 ## Usage
 
-Apply the plugin in the root build script. 
+Apply the plugin in the root build script with a publicly verified release version. The
+[release runbook](../docs/takt-0.1.1-release.md) records the availability gate for 0.1.1.
 
 ```groovy
 plugins {
-    id 'com.blackbuild.takt.ide' version '0.1.0'
+    id 'com.blackbuild.takt.ide' version '<verified Takt version>'
 }
 
 tasks.named('prepareIde') {

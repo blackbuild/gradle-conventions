@@ -1,6 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+
 plugins {
     id "com.gradle.plugin-publish"
     id "signing"
+    id "takt.build-conventions"
 }
 
 description = "Provides an opt-in task for IDE preparation in a Gradle build."
@@ -9,22 +12,7 @@ repositories {
     mavenCentral()
 }
 
-tasks.named("compileJava", JavaCompile) {
-    options.release = 17
-}
-
-tasks.withType(Jar).configureEach {
-    from(rootProject.file("LICENSE")) {
-        into("META-INF")
-    }
-}
-
-def sourceRepository = "https://github.com/blackbuild/takt"
-
 gradlePlugin {
-    website = sourceRepository
-    vcsUrl = sourceRepository
-
     plugins {
         ide {
             id = "com.blackbuild.takt.ide"
@@ -42,20 +30,10 @@ gradlePlugin {
 }
 
 publishing.publications.withType(MavenPublication).configureEach { publication ->
-    pom {
-        if (publication.name == "pluginMaven") {
+    if (publication.name == "pluginMaven") {
+        pom {
             name = "Takt IDE Preparation"
             description = project.description
-        }
-        url = sourceRepository
-        scm {
-            url = sourceRepository
-        }
-        licenses {
-            license {
-                name = "Apache License, Version 2.0"
-                url = "https://www.apache.org/licenses/LICENSE-2.0"
-            }
         }
     }
 }
@@ -79,7 +57,7 @@ tasks.named("test", Test) {
     dependsOn("generatePomFileForPluginMavenPublication", "generatePomFileForIdePluginMarkerMavenPublication")
     inputs.files(pluginJar, implementationPom, markerPom).withPathSensitivity(PathSensitivity.NONE)
     systemProperty("takt.ide.jar", pluginJar.get().asFile)
-    systemProperty("takt.ide.suiteVersion", rootProject.version.toString())
+    systemProperty("takt.ide.suiteVersion", project.version.toString())
     systemProperty("takt.ide.implementationPom", implementationPom.get().asFile)
     systemProperty("takt.ide.markerPom", markerPom.get().asFile)
     def gradle8Home = providers.gradleProperty("ideTestGradle8Home").orNull

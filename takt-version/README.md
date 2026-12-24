@@ -10,11 +10,12 @@ Reproducibility and determinism are directly tied to my branching model. Using a
 
 ## How to use
 
-Apply the plugin in the root build script. 
+Apply the plugin in the root build script with a publicly verified release version. The
+[release runbook](../docs/takt-0.1.1-release.md) records the availability gate for 0.1.1.
 
 ```groovy
 plugins {
-    id 'com.blackbuild.takt.version' version '0.1.0'
+    id 'com.blackbuild.takt.version' version '<verified Takt version>'
 }
 ```
 

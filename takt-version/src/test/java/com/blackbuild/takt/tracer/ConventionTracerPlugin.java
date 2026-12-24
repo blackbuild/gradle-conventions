@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 package com.blackbuild.takt.tracer;
 
 import org.gradle.api.Plugin;

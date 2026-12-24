@@ -1,13 +1,13 @@
 # Takt production admission
 
-Decision brief for Gradle Conventions Hive. The maintainer approved Takt 0.1.0 for
-`com.blackbuild.takt.version` and `com.blackbuild.takt.ide`, under Apache License 2.0.
-The Gradle Plugin Portal is the sole distribution target. Publication of both plugins requires separate
-maintainer authorization. The tracer stays in TestKit. Future convention plugins are outside 0.1.0.
+Decision brief for Gradle Conventions Hive. The maintainer selected 0.1.1 as the immutable successor
+to the incomplete 0.1.0 bootstrap. The release scope is `com.blackbuild.takt.version` and
+`com.blackbuild.takt.ide`, under Apache License 2.0. The tracer stays in TestKit.
 
-The Portal publishing plugin uses Gradle's Maven Publish plugin to generate marker and implementation
-metadata for the Portal upload. A separate Maven deployment is unnecessary. See the
-[Gradle Plugin Portal publishing guide](https://plugins.gradle.org/docs/publish-plugin).
+Consumers use `gradlePluginPortal()`. The release plan requires both plugins' complete, signed Maven
+publications on Maven Central to back the Portal's redirect path, plus Portal listing and resolution
+evidence. The [0.1.1 release runbook](takt-0.1.1-release.md) records the bootstrap outcome, exact
+artifact inventory and separate authorization gates.
 
 The [suite README](../README.md) links to the application instructions for the
 [version](../takt-version/README.md) and [IDE preparation](../takt-ide/README.md) plugins.
@@ -38,11 +38,12 @@ supersedes earlier task and input proposals in [ADR 0003](adr/0003-credentials-f
   These results were obtained through the original test harness. A separate local fixture exercises the production
   resolution path.
 
-## 0.1.0 packaging and plugin interfaces
+## Packaging and plugin interfaces
 
 The [version module](../takt-version/build.gradle) and [IDE module](../takt-ide/build.gradle) use Plugin Publish 2.2.1.
 Each declares its own Portal listing and uses Gradle-generated marker and implementation publications.
-The non-published [suite root](../build.gradle) supplies group `com.blackbuild.takt` and version `0.1.0`.
+The non-published root and both plugin modules apply the [local build convention](../buildSrc/src/main/groovy/takt.build-conventions.gradle)
+for group `com.blackbuild.takt` and one suite version.
 Both modules follow the suite release cadence.
 The implementation, source, and Javadoc JARs include the Apache 2.0 license, and all four POMs declare it.
 Both Portal listings and the implementation and marker POMs point to the canonical
@@ -80,9 +81,8 @@ The accepted name applies to the whole suite.
 [ADR 0001](adr/0001-publish-shared-gradle-convention-plugins.md) and ADR 0003 record the basis for suite placement.
 The maintainer renamed the GitHub repository to `blackbuild/takt`. The issue and PR links record historical evidence.
 
-Before publication, confirm control of both plugin IDs and their marker and implementation coordinates on the
-Gradle Plugin Portal and check that 0.1.0 is available for both. Before adoption, check for adapter task and
-extension collisions and competing version assignment.
+Before publication, confirm operator rights and unused 0.1.1 identities in both registries.
+Before adoption, check for adapter task and extension collisions and competing version assignment.
 
 ## Local production marker evidence
 
@@ -98,35 +98,11 @@ See the [contributor testing guide](agents/testing.md) for running the fixture l
 
 ## Publication signing
 
-Both modules apply Gradle Signing. Plugin Publish 2.2.1 wires Gradle's signing tasks into each module's
-`publishPlugins` and includes the generated OpenPGP signatures for the implementation and marker publications
-in the Portal upload. Verify the signed artifacts through the Portal after an authorized release.
-[Gradle publishing guide](https://docs.gradle.org/current/userguide/publishing_gradle_plugins.html)
-and [Plugin Portal signing guide](https://plugins.gradle.org/docs/publish-plugin#signing-plugin).
-
-Run checks, TestKit, archive and metadata tasks, and the Portal dry run with a credential-free Gradle user home
-and cached dependencies. The dry run shows the four signing tasks without executing them.
-
-```sh
-./gradlew --offline --dry-run :takt-version:publishPlugins :takt-ide:publishPlugins
-```
-
-For an authorized release, supply the same environment variables to both modules. Keep their values outside
-the checkout. The release operator can inject them with 1Password CLI or a release job's secret store.
-
-| Environment variable | Used for |
-| --- | --- |
-| `SIGNING_KEY` | ASCII-armored OpenPGP private signing key |
-| `SIGNING_PASSWORD` | Passphrase for the signing key |
-| `GRADLE_PUBLISH_KEY` | Gradle Plugin Portal API key |
-| `GRADLE_PUBLISH_SECRET` | Gradle Plugin Portal API secret |
-
-Supply both signing variables together. When both are unset or empty, Gradle can use its standard OpenPGP
-settings from the release operator's external Gradle user home. Executing a signing task or either module's
-`publishPlugins` requires a configured signatory. Plugin Publish 2.2.1 requires the Portal credentials for
-upload and `--validate-only`. Use `--dry-run` for credential-free inspection.
-[Gradle Signing setup](https://docs.gradle.org/current/userguide/signing_plugin.html#sec:signatory_credentials)
-and [Plugin Portal credential setup](https://plugins.gradle.org/docs/publish-plugin#local-setup).
+Both modules apply Gradle Signing. The Portal upload uses the same signed implementation bytes as the
+Central bundle. The [release convention](../buildSrc/src/main/groovy/takt.release.gradle) configures
+the local Maven repository and pre-upload verification. The
+[release runbook](takt-0.1.1-release.md#3-freeze-the-signed-final-payload) defines the external signing
+setup and the manifest required across both channels.
 
 ## First-adopter handoff
 
@@ -140,9 +116,9 @@ owner-selected version-assignment integration. Applying it in an adapter require
 
 | Owner | Prerequisite |
 | --- | --- |
-| Takt maintainer | Review local marker and artifact evidence and separately authorize Portal publication of Takt 0.1.0 through its owning release process. |
+| Takt maintainer | Approve the exact qualified source and manifest, Central upload and publication, Portal delivery, and stage, RC and final tag actions. |
 | Engineering Baseline | Own shared release choreography, authorization and credential policy, versioned documentation and Central-resilience policy. |
-| Owning release operators | Obtain explicit authority to publish to the Gradle Plugin Portal. Supply the external signing material and Portal publishing credentials for the authorized release under the shared policy. |
+| Owning release operators | Verify Central namespace and account rights, Plugin Portal ownership and submission state, and registry uniqueness. Supply external signing and service credentials and obtain public resolve-back evidence. |
 | Individual adapter owners | Choose whether and when to adopt. Own local readiness, configuration, workflows, credentials, signing, registries, release guards, rollout and rollback. |
 
 Local verification runs without credentials or signature generation. Publication, workflow changes,
