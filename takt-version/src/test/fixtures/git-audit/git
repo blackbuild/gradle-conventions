@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
 PATH="$VERSION_FIXTURE_BASE_PATH"
 export PATH
 if [ -z "$VERSION_FIXTURE_GIT_CALLS" ]; then

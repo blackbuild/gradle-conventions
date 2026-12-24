@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: Apache-2.0
+
 package com.blackbuild.takt.ide;
 
 import org.gradle.testkit.runner.GradleRunner;
