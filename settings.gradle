@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 pluginManagement {
+    repositories {
+        mavenCentral {
+            content {
+                includeGroup("com.blackbuild.takt")
+                includeGroup("com.blackbuild.takt.version")
+            }
+        }
+        gradlePluginPortal()
+    }
+
     plugins {
         id "com.gradle.plugin-publish" version "2.2.1"
     }
