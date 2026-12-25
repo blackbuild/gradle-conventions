@@ -24,7 +24,50 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Prepare and verify Takt Git context
+        shell: bash
+        run: |
+          if [[ $(git rev-parse --is-shallow-repository) != false ]]; then
+            echo '::error::Takt CI requires complete Git history.'
+            exit 1
+          fi
+
+          expected_ref=$GITHUB_REF
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            # Keep the event's synthetic merge SHA for both same-repository and fork PRs.
+            # A CI-only feature name keeps the merge off the primary and maintenance lines.
+            pr_number=${GITHUB_REF#refs/pull/}
+            pr_branch=ci/pr-${pr_number%/merge}
+            git switch --create "$pr_branch"
+            expected_ref=refs/heads/$pr_branch
+          fi
+          if [[ $(git symbolic-ref --quiet HEAD) != "$expected_ref" || $(git rev-parse HEAD) != "$GITHUB_SHA" ]]; then
+            echo '::error::Takt CI requires the event commit on its expected local branch.'
+            exit 1
+          fi
+
+          # Takt resolves feature lineage through local branches. Checkout fetches remote-tracking refs.
+          if [[ $expected_ref != refs/heads/main ]] && ! git branch --no-track main refs/remotes/origin/main; then
+            echo '::error::Takt CI requires a local main branch from refs/remotes/origin/main.'
+            exit 1
+          fi
+          git for-each-ref --format='%(refname)' refs/remotes/origin/release | while IFS= read -r ref; do
+            branch=${ref#refs/remotes/origin/}
+            if [[ refs/heads/$branch != "$expected_ref" ]]; then
+              git branch --no-track "$branch" "$ref"
+            fi
+          done
+
+          # These immutable refs establish the 0.1.1 lifecycle baseline for self-adoption.
+          for tag in stage/0.1.1/candidate v0.1.1-rc.0 v0.1.1; do
+            ref=refs/tags/$tag
+            if [[ $(git cat-file -t "$ref" 2>/dev/null) != tag ]] || ! git cat-file -e "$ref^{commit}"; then
+              echo "::error::Takt CI requires annotated lifecycle tag $tag pointing to a commit."
+              exit 1
+            fi
+          done
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
