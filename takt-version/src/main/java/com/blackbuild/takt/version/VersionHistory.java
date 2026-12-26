@@ -23,6 +23,7 @@ final class VersionHistory {
     private static final String CORE = NUMBER + "\\." + NUMBER + "\\." + NUMBER;
     private static final Pattern RELEASE = Pattern.compile("v" + CORE + "(?:-(m|rc)\\." + NUMBER + ")?");
     private static final Pattern ANCHOR = Pattern.compile("stage/" + CORE + "/(bump|milestone|candidate|cut)");
+    private static final Pattern MAINTENANCE_BRANCH = Pattern.compile("release/" + NUMBER + "\\." + NUMBER + "\\.x");
     static final String POLICY_TAG = "version-policy/1";
     private static final List<Kind> ANCHOR_ORDER = List.of(Kind.BUMP, Kind.MILESTONE, Kind.CANDIDATE, Kind.CUT);
     private static final List<Kind> EXACT_PRECEDENCE = List.of(Kind.FINAL, Kind.RELEASE_CANDIDATE, Kind.RELEASE_MILESTONE);
@@ -35,6 +36,14 @@ final class VersionHistory {
     private final String head;
     private final String exactRelease;
     private final String primaryBranch;
+
+    static boolean isLine(String branch, String primaryBranch) {
+        return branch.equals(primaryBranch) || isMaintenanceBranch(branch);
+    }
+
+    static boolean isMaintenanceBranch(String branch) {
+        return MAINTENANCE_BRANCH.matcher(branch).matches();
+    }
 
     VersionHistory(List<String> firstParents, List<GitTag> tags, String primaryBranch) {
         this.primaryBranch = primaryBranch;

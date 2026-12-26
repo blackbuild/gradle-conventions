@@ -66,7 +66,7 @@ class ProjectVersionConventionPluginFunctionalTest {
     Path toolsDirectory;
 
     private ServerSocket origin;
-    private Map<String, String> auditedEnvironment;
+    private boolean gitAudited;
     private Map<String, String> ciEnvironment = Map.of();
 
     @Test
@@ -252,6 +252,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         assertProposal("2.0.0");
         assertFinalBuildFailure("Check out the named release line", inputs);
         assertPreflightFailure("Use final, milestone, or candidate", "-Pversion.stage=preview");
+        assertPreflightFailure("Cannot propose a milestone release in the active candidate stage", "-Pversion.stage=milestone");
         assertPreflightFailure("Local tag 'v2.0.0-rc.0' already exists", "-Pversion.stage=candidate");
 
         Path untracked = projectDirectory.resolve("notes.txt");
@@ -2048,7 +2049,7 @@ class ProjectVersionConventionPluginFunctionalTest {
                 });
             }
         }
-        if (auditedEnvironment != null) {
+        if (gitAudited) {
             String calls = Files.readString(toolsDirectory.resolve("calls"));
             assertFalse(calls.isBlank(), "Expected the Git audit shim to observe the build");
             assertFalse(calls.contains("REJECTED "), calls);
@@ -2139,16 +2140,16 @@ class ProjectVersionConventionPluginFunctionalTest {
     private GradleRunner versionRunner(String task, String... properties) {
         var arguments = new ArrayList<>(List.of(task, "--offline", "--quiet"));
         arguments.addAll(List.of(properties));
-        if (auditedEnvironment == null && toolsDirectory.getFileSystem().supportedFileAttributeViews().contains("posix")) {
-            auditedEnvironment = fixtureEnvironment();
-            auditedEnvironment.put("VERSION_FIXTURE_GIT_CALLS", toolsDirectory.resolve("calls").toString());
-            auditedEnvironment.put(CREDENTIAL_NAME, CREDENTIAL_VALUE);
-        }
-        var environment = new HashMap<>(auditedEnvironment == null ? fixtureEnvironment() : auditedEnvironment);
+        var environment = fixtureEnvironment();
         environment.putAll(ciEnvironment);
+        gitAudited = toolsDirectory.getFileSystem().supportedFileAttributeViews().contains("posix");
+        if (gitAudited) {
+            environment.put("VERSION_FIXTURE_GIT_CALLS", toolsDirectory.resolve("calls").toString());
+            environment.put(CREDENTIAL_NAME, CREDENTIAL_VALUE);
+        }
         GradleRunner runner = GradleRunner.create().withProjectDir(projectDirectory.toFile()).withEnvironment(environment)
             .withPluginClasspath().withArguments(arguments);
-        if (auditedEnvironment != null) {
+        if (gitAudited) {
             runner.withTestKitDir(auditTestKitDirectory.toFile());
         }
         return runner;

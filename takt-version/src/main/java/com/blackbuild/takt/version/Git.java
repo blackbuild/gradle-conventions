@@ -68,4 +68,17 @@ final class Git {
         String output = git(project, arguments);
         return output.isEmpty() ? List.of() : output.lines().toList();
     }
+
+    static List<Ref> refs(Project project, String... patterns) {
+        var arguments = new ArrayList<>(List.of("for-each-ref",
+            "--format=%(refname)%09%(symref)%09%(objecttype)%09%(objectname)"));
+        arguments.addAll(List.of(patterns));
+        return gitLines(project, arguments.toArray(String[]::new)).stream().map(row -> {
+            String[] fields = row.split("\t", -1);
+            return new Ref(fields[0], !fields[1].isEmpty(), fields[2].equals("commit"), fields[3]);
+        }).toList();
+    }
+
+    record Ref(String name, boolean symbolic, boolean pointsToCommit, String tip) {
+    }
 }

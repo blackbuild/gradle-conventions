@@ -8,9 +8,9 @@ import org.gradle.api.provider.ProviderFactory;
 
 import java.util.HashMap;
 
-import static com.blackbuild.takt.version.BuildContext.isLine;
 import static com.blackbuild.takt.version.Git.HEADS;
 import static com.blackbuild.takt.version.Git.gitLines;
+import static com.blackbuild.takt.version.VersionHistory.isLine;
 
 final class CiBuildContext {
 
@@ -20,7 +20,7 @@ final class CiBuildContext {
     private CiBuildContext() {
     }
 
-    static BuildContext resolve(Project project, String head, String primary, boolean exactTag) {
+    static OrdinaryBuildContext resolve(Project project, String head, String primary, boolean exactTag) {
         ProviderFactory providers = project.getProviders();
         String mode = providers.gradleProperty(MODE_PROPERTY).getOrElse("auto");
         switch (mode) {
@@ -66,26 +66,23 @@ final class CiBuildContext {
         }
 
         boolean needsFork = !exactTag && !isLine(branch, primary);
-        var refs = new HashMap<String, BuildContext.Ref>();
+        var refs = new HashMap<String, Git.Ref>();
         boolean hasTracking = false;
-        for (String row : gitLines(project, "for-each-ref", "--format=%(refname)%09%(symref)%09%(objecttype)%09%(objectname)",
-            HEADS, REMOTES)) {
-            String[] fields = row.split("\t", -1);
-            String name = fields[0];
+        for (Git.Ref candidate : Git.refs(project, HEADS, REMOTES)) {
+            String name = candidate.name();
             boolean local = name.startsWith(HEADS);
             int branchStart = local ? HEADS.length() : name.indexOf('/', REMOTES.length()) + 1;
-            if (branchStart == 0 || !fields[1].isEmpty()) {
+            if (branchStart == 0 || candidate.symbolic()) {
                 continue;
             }
             String line = name.substring(branchStart);
             if (!line.equals(branch) && !(needsFork && isLine(line, primary))) {
                 continue;
             }
-            if (!fields[2].equals("commit")) {
+            if (!candidate.pointsToCommit()) {
                 throw invalid("ref '" + name + "' must point directly to a commit.");
             }
-            var candidate = new BuildContext.Ref(name, fields[3]);
-            BuildContext.Ref previous = refs.putIfAbsent(line, candidate);
+            Git.Ref previous = refs.putIfAbsent(line, candidate);
             if (previous != null && !previous.tip().equals(candidate.tip())) {
                 throw invalid("conflicting ref tips for branch '" + line + "'.");
             }
@@ -98,12 +95,12 @@ final class CiBuildContext {
             if (!hasTracking) {
                 throw invalid("no direct remote-tracking ref for branch '" + branch + "'.");
             }
-            BuildContext.Ref line = refs.get(branch);
+            Git.Ref line = refs.get(branch);
             if (!gitLines(project, "rev-list", "--first-parent", line.tip()).contains(head)) {
                 throw invalid("HEAD is not on the first-parent history of the tracking ref for branch '" + branch + "'.");
             }
         } else {
-            BuildContext.Ref checkedOut = refs.get(branch);
+            Git.Ref checkedOut = refs.get(branch);
             if (checkedOut == null || !checkedOut.name().equals(ref) || !checkedOut.tip().equals(head)) {
                 throw invalid("checked-out branch must be a direct local branch at HEAD.");
             }
@@ -111,7 +108,7 @@ final class CiBuildContext {
         if (needsFork && !refs.containsKey(primary)) {
             throw invalid("no direct lifecycle ref for primary branch '" + primary + "'.");
         }
-        return new BuildContext(head, physical, branch, refs);
+        return new OrdinaryBuildContext(head, physical, branch, refs);
     }
 
     private static String environment(ProviderFactory providers, String name) {

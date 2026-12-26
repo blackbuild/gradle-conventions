@@ -12,18 +12,17 @@ import org.gradle.api.provider.Provider;
 import org.gradle.process.ExecOutput;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 
-import static com.blackbuild.takt.version.BuildContext.isLine;
-import static com.blackbuild.takt.version.BuildContext.isMaintenanceBranch;
 import static com.blackbuild.takt.version.Git.HEADS;
 import static com.blackbuild.takt.version.Git.git;
 import static com.blackbuild.takt.version.Git.gitLines;
 import static com.blackbuild.takt.version.Git.tryGit;
+import static com.blackbuild.takt.version.VersionHistory.isLine;
+import static com.blackbuild.takt.version.VersionHistory.isMaintenanceBranch;
 
 public final class ProjectVersionConventionPlugin implements Plugin<Project> {
 
@@ -68,7 +67,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         List<VersionHistory.GitTag> tags = observeTags(project);
         VersionHistory history = new VersionHistory(path, tags, primaryBranch);
         boolean tagged = history.hasExactRelease();
-        BuildContext ciContext = CiBuildContext.resolve(project, head, primaryBranch, tagged);
+        OrdinaryBuildContext ciContext = CiBuildContext.resolve(project, head, primaryBranch, tagged);
         String branch = ciContext == null ? checkoutBranch(project, head, tagged) : ciContext.logicalBranch();
         String cleanVersion;
         if (branch == null || isLine(branch, primaryBranch)) {
@@ -166,7 +165,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
     }
 
     private Action<Task> releaseCheck(Project project, VersionHistory history, String branch, String head,
-                                      VersionPolicy policy, String primaryBranch, BuildContext ciContext) {
+                                      VersionPolicy policy, String primaryBranch, OrdinaryBuildContext ciContext) {
         try {
             String line = branch == null ? checkoutBranch(project, head, false) : branch;
             if (line == null) {
@@ -192,7 +191,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
     }
 
     private String selectFinal(Project project, VersionPolicy policy, String commit, String line,
-                               String expectedVersion, String primaryBranch, BuildContext ciContext) {
+                               String expectedVersion, String primaryBranch, OrdinaryBuildContext ciContext) {
         try {
             if (line == null || !isLine(line, primaryBranch)) {
                 throw new GradleException("Supply the expected " + primaryBranch + " or release/<major>.<minor>.x branch.");
@@ -282,17 +281,21 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
 
     private String featureVersion(Project project, String branch, String head, List<String> firstParentPath,
                                   List<VersionHistory.GitTag> tags, VersionHistory checkoutHistory, String primaryBranch,
-                                  BuildContext ciContext) {
-        Map<String, String> lineTips = ciContext == null
-            ? localLineRefs(project, primaryBranch) : ciLineTips(ciContext, primaryBranch);
+                                  OrdinaryBuildContext ciContext) {
+        Collection<String> branches = ciContext == null
+            ? localLineBranches(project, primaryBranch) : ciContext.refs().keySet();
         String normalizedBranch = normalizeBranch(branch);
         List<ForkPoint> candidates = new ArrayList<>();
 
-        for (var line : lineTips.entrySet()) {
-            for (String mergeBase : mergeBases(project, line.getValue(), head)) {
+        for (String line : branches) {
+            if (!isLine(line, primaryBranch)) {
+                continue;
+            }
+            String revision = ciContext == null ? HEADS + line : ciContext.refs().get(line).tip();
+            for (String mergeBase : mergeBases(project, revision, head)) {
                 int distance = firstParentPath.indexOf(mergeBase);
                 if (distance >= 0) {
-                    candidates.add(new ForkPoint(line.getKey(), distance));
+                    candidates.add(new ForkPoint(line, distance));
                 }
             }
         }
@@ -316,40 +319,16 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
             + "-dev." + normalizedBranch + "." + forkPoint.distance() + "+" + head;
     }
 
-    private Map<String, String> localLineRefs(Project project, String primaryBranch) {
+    private List<String> localLineBranches(Project project, String primaryBranch) {
         requireDirectPrimaryBranch(project, primaryBranch);
-        Map<String, String> refs = new LinkedHashMap<>();
-        for (String ref : gitLines(
-            project,
-            "for-each-ref",
-            "--format=%(refname)",
-            HEADS + primaryBranch,
-            "refs/heads/release/"
-        )) {
-            String line = ref.substring(HEADS.length());
-            if (isLine(line, primaryBranch)) {
-                refs.put(line, ref);
-            }
-        }
-        return refs;
-    }
-
-    private Map<String, String> ciLineTips(BuildContext context, String primaryBranch) {
-        Map<String, String> tips = new LinkedHashMap<>();
-        context.refs().forEach((line, ref) -> {
-            if (isLine(line, primaryBranch)) {
-                tips.put(line, ref.tip());
-            }
-        });
-        return tips;
+        return gitLines(project, "for-each-ref", "--format=%(refname)", HEADS + primaryBranch, "refs/heads/release/")
+            .stream().map(ref -> ref.substring(HEADS.length())).toList();
     }
 
     private void requireDirectPrimaryBranch(Project project, String primaryBranch) {
-        List<String> refs = gitLines(project, "for-each-ref", "--format=%(refname)%09%(symref)%09%(objecttype)%09%(objectname)",
-            HEADS + primaryBranch);
-        String[] fields = refs.size() == 1 ? refs.get(0).split("\t", -1) : new String[0];
-        if (fields.length != 4 || !fields[0].equals(HEADS + primaryBranch)
-            || !fields[1].isEmpty() || !fields[2].equals("commit")) {
+        List<Git.Ref> refs = Git.refs(project, HEADS + primaryBranch);
+        Git.Ref ref = refs.size() == 1 ? refs.get(0) : null;
+        if (ref == null || !ref.name().equals(HEADS + primaryBranch) || ref.symbolic() || !ref.pointsToCommit()) {
             throw new GradleException("Primary branch must name an existing direct local branch under refs/heads/: '"
                 + primaryBranch + "'.");
         }
@@ -392,8 +371,8 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         }
     }
 
-    private List<String> mergeBases(Project project, String tip, String head) {
-        ExecOutput output = tryGit(project, "merge-base", "--all", tip, head);
+    private List<String> mergeBases(Project project, String revision, String head) {
+        ExecOutput output = tryGit(project, "merge-base", "--all", revision, head);
         int exitCode = output.getResult().get().getExitValue();
         String standardOutput = output.getStandardOutput().getAsText().get().trim();
         if (exitCode == 1 && standardOutput.isEmpty()) {
