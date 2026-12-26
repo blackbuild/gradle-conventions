@@ -80,8 +80,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         String target = head();
         git("switch", "-c", "feature/fix");
         git("commit", "--allow-empty", "-m", "Build the feature");
-        git("switch", "--detach", target);
-        git("merge", "--no-ff", "feature/fix", "-m", "Create the pull request merge");
+        mergeIntoDetachedTarget(target, "feature/fix");
         String built = head();
         git("update-ref", "refs/remotes/upstream/main", target);
         git("branch", "-D", "main", "feature/fix");
@@ -110,8 +109,7 @@ class ProjectVersionConventionPluginFunctionalTest {
 
         git("switch", "-c", "fork-source", testedTarget);
         git("commit", "--allow-empty", "-m", "Build the fork contribution");
-        git("switch", "--detach", testedTarget);
-        git("merge", "--no-ff", "fork-source", "-m", "Create the pull request merge");
+        mergeIntoDetachedTarget(testedTarget, "fork-source");
         String built = head();
         git("branch", "-D", "main", "release/1.2.x", "fork-source");
         git("update-ref", "refs/remotes/upstream/feature/control", built);
@@ -142,8 +140,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         String target = head();
         git("switch", "-c", "feature/fix");
         git("commit", "--allow-empty", "-m", "Build the feature");
-        git("switch", "--detach", target);
-        git("merge", "--no-ff", "feature/fix", "-m", "Create the pull request merge");
+        mergeIntoDetachedTarget(target, "feature/fix");
         git("update-ref", "refs/remotes/upstream/main", target);
         git("update-ref", "refs/remotes/upstream/codex/ci-context-1", target);
         var environment = new HashMap<>(githubPullRequest("42", "main", "feature/fix", head()));
@@ -164,8 +161,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         git("switch", "-c", "feature/fix");
         git("commit", "--allow-empty", "-m", "Build the feature");
         String source = head();
-        git("switch", "--detach", target);
-        git("merge", "--no-ff", "feature/fix", "-m", "Create the pull request merge");
+        mergeIntoDetachedTarget(target, "feature/fix");
         ciEnvironment = githubPullRequest("42", "main", "feature/fix", head());
 
         git("switch", "--detach", source);
@@ -189,8 +185,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         String target = head();
         git("switch", "-c", "feature/fix");
         git("commit", "--allow-empty", "-m", "Build the feature");
-        git("switch", "--detach", target);
-        git("merge", "--no-ff", "feature/fix", "-m", "Create the pull request merge");
+        mergeIntoDetachedTarget(target, "feature/fix");
         String built = head();
         ciEnvironment = githubPullRequest("42", "main", "feature/fix", built);
         git("symbolic-ref", "refs/remotes/upstream/main", "refs/heads/main");
@@ -255,34 +250,39 @@ class ProjectVersionConventionPluginFunctionalTest {
         initialize("main", FINAL_BUILD_ADAPTER);
         annotate("v1.2.3");
         git("branch", "release/1.2.x");
-        git("update-ref", "refs/remotes/upstream/release/1.2.x", head());
+        git("update-ref", "refs/remotes/upstream/main", head());
         git("switch", "-c", "feature/fix");
         git("commit", "--allow-empty", "-m", "Build the feature");
-        git("switch", "main");
+        git("switch", "release/1.2.x");
         git("merge", "--no-ff", "feature/fix", "-m", "Create the pull request merge");
         String built = head();
-        annotate("v1.3.0");
-        ciEnvironment = githubPush("main", built);
-        assertVersion("1.3.0");
+        annotate("v1.2.4");
+        ciEnvironment = githubPush("release/1.2.x", built);
+        assertVersion("1.2.4");
 
-        ciEnvironment = githubPullRequest("42", "release/1.2.x", "feature/fix", built);
-        assertVersion("1.2.4-dev.pr.42+" + built);
+        ciEnvironment = githubPullRequest("42", "main", "feature/fix", built);
+        assertVersion("1.3.0-dev.pr.42+" + built);
         assertPreflightFailure("Pull request builds are development-only");
-        assertFinalBuildFailure("Pull request builds are development-only", finalInputs(built, "main", "1.3.0"));
+        assertFinalBuildFailure("Pull request builds are development-only", finalInputs(built, "release/1.2.x", "1.2.4"));
         Files.writeString(projectDirectory.resolve("notes.txt"), "untracked change");
-        assertVersion("1.2.4-dev.pr.42.uncommitted+" + built);
+        assertVersion("1.3.0-dev.pr.42.uncommitted+" + built);
 
         git("tag", "stage/1.2.4/candidate");
         assertVersionFailure("stage/1.2.4/candidate", "annotated");
+        git("tag", "-d", "stage/1.2.4/candidate", "v1.2.4");
+        annotate("v1.2.2");
+        assertVersionFailure("v1.2.2", "moves the active core backward");
     }
 
     private void assertCachedPullRequestReleaseFailure(GradleRunner runner, String cacheMessage) throws IOException {
-        var before = sourceSnapshot();
-        String output = runner.buildAndFail().getOutput();
+        String output = taskFailureOutput(runner);
         assertTrue(output.contains("Pull request builds are development-only"), output);
         assertTrue(output.contains(cacheMessage), output);
-        assertFalse(output.lines().anyMatch(line -> line.matches("[0-9]+[.][0-9]+[.][0-9]+.*")), output);
-        assertSourceSnapshot(before);
+    }
+
+    private void mergeIntoDetachedTarget(String target, String sourceBranch) throws Exception {
+        git("switch", "--detach", target);
+        git("merge", "--no-ff", sourceBranch, "-m", "Create the pull request merge");
     }
 
     @Test
@@ -2289,8 +2289,12 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     private String taskFailureOutput(String task, String... properties) throws IOException {
+        return taskFailureOutput(versionRunner(task, properties));
+    }
+
+    private String taskFailureOutput(GradleRunner runner) throws IOException {
         var before = sourceSnapshot();
-        String output = versionRunner(task, properties).buildAndFail().getOutput();
+        String output = runner.buildAndFail().getOutput();
         assertSourceSnapshot(before);
         assertFalse(output.lines().anyMatch(line -> line.matches("[0-9]+[.][0-9]+[.][0-9]+.*")), output);
         return output;

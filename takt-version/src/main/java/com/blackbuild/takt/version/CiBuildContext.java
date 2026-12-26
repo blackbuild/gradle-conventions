@@ -7,6 +7,7 @@ import org.gradle.api.Project;
 import org.gradle.api.provider.ProviderFactory;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.regex.Pattern;
 
 import static com.blackbuild.takt.version.Git.HEADS;
@@ -116,16 +117,7 @@ final class CiBuildContext {
             Git.Ref line = refs.get(branch);
             var trackingHistory = gitLines(project, "rev-list", "--first-parent", line.tip());
             if (pullRequest) {
-                String[] mergeCommit = git(project, "rev-list", "--parents", "--max-count=1", head).split(" ");
-                if (mergeCommit.length != 3) {
-                    throw invalid("pull_request checkout HEAD must be a merge commit with exactly two parents.");
-                }
-                int testedTarget = trackingHistory.indexOf(mergeCommit[1]);
-                if (testedTarget < 0) {
-                    throw invalid("the merge's first parent is not on the first-parent history of the tracking ref "
-                        + "for target '" + branch + "'.");
-                }
-                merge = new BuildContext.PullRequestMerge(requestId, trackingHistory.subList(testedTarget, trackingHistory.size()));
+                merge = validatePullRequestMerge(project, head, branch, requestId, trackingHistory);
             } else if (!trackingHistory.contains(head)) {
                 throw invalid("HEAD is not on the first-parent history of the tracking ref for branch '" + branch + "'.");
             }
@@ -139,6 +131,20 @@ final class CiBuildContext {
             throw invalid("no direct lifecycle ref for primary branch '" + primary + "'.");
         }
         return new BuildContext(head, physical, branch, refs, merge);
+    }
+
+    private static BuildContext.PullRequestMerge validatePullRequestMerge(Project project, String head, String branch,
+                                                                           String requestId, List<String> trackingHistory) {
+        String[] commitAndParents = git(project, "rev-list", "--parents", "--max-count=1", head).split(" ");
+        if (commitAndParents.length != 3) {
+            throw invalid("pull_request checkout HEAD must be a merge commit with exactly two parents.");
+        }
+        int testedTargetIndex = trackingHistory.indexOf(commitAndParents[1]);
+        if (testedTargetIndex < 0) {
+            throw invalid("the merge's first parent is not on the first-parent history of the tracking ref "
+                + "for target '" + branch + "'.");
+        }
+        return new BuildContext.PullRequestMerge(requestId, trackingHistory.subList(testedTargetIndex, trackingHistory.size()));
     }
 
     private static String pushBranch(Project project, ProviderFactory providers, String ref) {

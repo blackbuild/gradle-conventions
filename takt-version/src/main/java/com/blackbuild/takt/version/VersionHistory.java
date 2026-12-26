@@ -246,6 +246,15 @@ final class VersionHistory {
         return forkState.core().toString();
     }
 
+    String pullRequestCore(VersionHistory testedTarget, String line) {
+        if (hasExactRelease()) {
+            // A tag on the merge can belong to a different line from the tested target.
+            validateBranchIndependentTransitions();
+            return testedTarget.branchState(line, true).core().toString();
+        }
+        return inheritedCore(testedTarget, line);
+    }
+
     private State branchState(String line, boolean requireAnchor) {
         return branchState(line, requireAnchor, FinalAtHead.ADVANCE_CORE);
     }
