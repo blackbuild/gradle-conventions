@@ -246,6 +246,18 @@ final class VersionHistory {
         return forkState.core().toString();
     }
 
+    String pullRequestCore(VersionHistory testedTarget, String line, String physicalBranch) {
+        if (events.containsKey(tip) && physicalBranch != null && isLine(physicalBranch, primaryBranch)) {
+            // Validate tags on a named lifecycle checkout using that line's rules.
+            branchState(physicalBranch, false);
+        } else if (hasExactRelease()) {
+            validateBranchIndependentTransitions();
+        } else {
+            return inheritedCore(testedTarget, line);
+        }
+        return testedTarget.branchState(line, true).core().toString();
+    }
+
     private State branchState(String line, boolean requireAnchor) {
         return branchState(line, requireAnchor, FinalAtHead.ADVANCE_CORE);
     }

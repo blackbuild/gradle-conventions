@@ -70,6 +70,232 @@ class ProjectVersionConventionPluginFunctionalTest {
     private Map<String, String> ciEnvironment = Map.of();
 
     @Test
+    void versionsADetachedGitHubPullRequestFromItsTestedPrimaryParent() throws Exception {
+        initialize("main", """
+            def expected = providers.gradleProperty('expectedCiVersion').get()
+            assert version.toString() == expected
+            assert project(':child').version.toString() == expected
+            """);
+        annotate("v1.2.3");
+        String target = head();
+        git("switch", "-c", "feature/fix");
+        git("commit", "--allow-empty", "-m", "Build the feature");
+        mergeIntoDetachedTarget(target, "feature/fix");
+        String built = head();
+        git("update-ref", "refs/remotes/upstream/main", target);
+        git("branch", "-D", "main", "feature/fix");
+        ciEnvironment = githubPullRequest("42", "main", "feature/fix", built);
+
+        String expected = "1.3.0-dev.pr.42+" + built;
+        assertVersion(expected, "-PexpectedCiVersion=" + expected);
+    }
+
+    @Test
+    void usesTheTestedMaintenanceParentDespiteAnUpmergeAndANewerTargetCore() throws Exception {
+        initialize("main");
+        annotate("v1.2.3");
+        git("switch", "-c", "release/1.2.x");
+        git("commit", "--allow-empty", "-m", "Maintain the release");
+        String testedTarget = head();
+        git("switch", "main");
+        git("commit", "--allow-empty", "-m", "Advance primary");
+        git("merge", "--no-ff", "release/1.2.x", "-m", "Upmerge maintenance into primary");
+        git("update-ref", "refs/remotes/upstream/main", head());
+        git("switch", "release/1.2.x");
+        git("commit", "--allow-empty", "-m", "Advance maintenance after the PR was tested");
+        annotate("v1.2.4");
+        git("update-ref", "refs/remotes/upstream/release/1.2.x", head());
+        git("update-ref", "refs/remotes/mirror/release/1.2.x", head());
+
+        git("switch", "-c", "fork-source", testedTarget);
+        git("commit", "--allow-empty", "-m", "Build the fork contribution");
+        mergeIntoDetachedTarget(testedTarget, "fork-source");
+        String built = head();
+        git("branch", "-D", "main", "release/1.2.x", "fork-source");
+        git("update-ref", "refs/remotes/upstream/feature/control", built);
+        ciEnvironment = githubPush("feature/control", built);
+        assertVersionFailure("feature/control", "multiple equally near validated main or release line fork points");
+
+        // The fork and the target repository can use the same short branch name.
+        ciEnvironment = githubPullRequest("127", "release/1.2.x", "release/1.2.x", built);
+        assertVersion("1.2.4-dev.pr.127+" + built, "-PreferenceBranch=release/1.2.x");
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {
+        "GITHUB_REF      |                    | positive decimal ID without leading zeros",
+        "GITHUB_REF      | refs/pull/0/merge  | positive decimal ID without leading zeros",
+        "GITHUB_REF      | refs/pull/042/merge | positive decimal ID without leading zeros",
+        "GITHUB_REF      | refs/pull/+42/merge | positive decimal ID without leading zeros",
+        "GITHUB_REF      | refs/pull/42/head  | positive decimal ID without leading zeros",
+        "GITHUB_BASE_REF |                    | GITHUB_BASE_REF must name a literal branch",
+        "GITHUB_BASE_REF | refs/heads/main    | GITHUB_BASE_REF must name a literal branch",
+        "GITHUB_BASE_REF | codex/ci-context-1 | must be the primary branch or a maintenance branch",
+        "GITHUB_HEAD_REF |                    | GITHUB_HEAD_REF must name a literal branch",
+        "GITHUB_HEAD_REF | ../feature         | GITHUB_HEAD_REF must name a literal branch",
+        "GITHUB_SHA      |                    | GITHUB_SHA must match the full checkout HEAD SHA"
+    }, delimiter = '|')
+    void rejectsMissingOrInvalidGitHubPullRequestFacts(String name, String value, String diagnosis) throws Exception {
+        initialize("main");
+        String target = head();
+        git("switch", "-c", "feature/fix");
+        git("commit", "--allow-empty", "-m", "Build the feature");
+        mergeIntoDetachedTarget(target, "feature/fix");
+        git("update-ref", "refs/remotes/upstream/main", target);
+        git("update-ref", "refs/remotes/upstream/codex/ci-context-1", target);
+        var environment = new HashMap<>(githubPullRequest("42", "main", "feature/fix", head()));
+        if (value == null) {
+            environment.remove(name);
+        } else {
+            environment.put(name, value);
+        }
+        ciEnvironment = environment;
+        assertVersionFailure("GitHub build context", diagnosis);
+    }
+
+    @Test
+    void requiresTheEventMergeShaAndExactlyTwoParentsForAPullRequest() throws Exception {
+        initialize("main");
+        String target = head();
+        git("update-ref", "refs/remotes/upstream/main", target);
+        git("switch", "-c", "feature/fix");
+        git("commit", "--allow-empty", "-m", "Build the feature");
+        String source = head();
+        mergeIntoDetachedTarget(target, "feature/fix");
+        ciEnvironment = githubPullRequest("42", "main", "feature/fix", head());
+
+        git("switch", "--detach", source);
+        assertVersionFailure("GitHub build context", "GITHUB_SHA must match the full checkout HEAD SHA");
+        ciEnvironment = githubPullRequest("42", "main", "feature/fix", source);
+        assertVersionFailure("GitHub build context", "must be a merge commit with exactly two parents");
+
+        String thirdParent = git("commit-tree", "HEAD^{tree}", "-p", target, "-m", "Independent contribution").trim();
+        String octopus = git("commit-tree", "HEAD^{tree}", "-p", target, "-p", source, "-p", thirdParent,
+            "-m", "Merge three parents").trim();
+        git("switch", "--detach", octopus);
+        ciEnvironment = githubPullRequest("42", "main", "feature/fix", octopus);
+        assertVersionFailure("GitHub build context", "must be a merge commit with exactly two parents");
+    }
+
+    @Test
+    void requiresADirectUnambiguousTrackingLineForThePullRequestFirstParent() throws Exception {
+        initialize("main");
+        String older = head();
+        git("commit", "--allow-empty", "-m", "Advance the target");
+        String target = head();
+        git("switch", "-c", "feature/fix");
+        git("commit", "--allow-empty", "-m", "Build the feature");
+        mergeIntoDetachedTarget(target, "feature/fix");
+        String built = head();
+        ciEnvironment = githubPullRequest("42", "main", "feature/fix", built);
+        git("symbolic-ref", "refs/remotes/upstream/main", "refs/heads/main");
+        git("update-ref", "refs/remotes/upstream/team/main", target);
+        assertVersionFailure("GitHub build context", "no direct remote-tracking ref for branch 'main'");
+
+        git("symbolic-ref", "--delete", "refs/remotes/upstream/main");
+        git("update-ref", "refs/remotes/upstream/main", "HEAD^{tree}");
+        assertVersionFailure("refs/remotes/upstream/main", "must point directly to a commit");
+        git("update-ref", "refs/remotes/upstream/main", target);
+        git("update-ref", "refs/remotes/mirror/main", older);
+        assertVersionFailure("GitHub build context", "conflicting ref tips for branch 'main'");
+        git("update-ref", "-d", "refs/remotes/mirror/main");
+        assertVersionFailure("referenceBranch", "must match the GitHub pull_request target 'main'",
+            "-PreferenceBranch=feature/fix");
+
+        var runner = cachedVersionRunner("printVersion");
+        String expected = "0.1.0-dev.pr.42+" + built;
+        assertCachedOutput(runner, "Configuration cache entry stored.", expected);
+        assertCachedOutput(runner, "Reusing configuration cache.", expected);
+        git("branch", "-D", "main");
+        String wrongTip = git("commit-tree", "HEAD^{tree}", "-p", older, "-p", target,
+            "-m", "Target reachable only through a second parent").trim();
+        git("update-ref", "refs/remotes/upstream/main", wrongTip);
+        assertCacheRejected(runner, "merge's first parent is not on the first-parent history");
+    }
+
+    @Test
+    void fencesBothReleaseQueriesOnAnOtherwiseReleaseReadyNamedCheckout() throws Exception {
+        initialize("main", "versionPolicy.requireMainRc.set(false)\n" + FINAL_BUILD_ADAPTER);
+        annotate("v1.2.3");
+        git("update-ref", "refs/remotes/upstream/main", head());
+        git("switch", "-c", "feature/fix");
+        git("commit", "--allow-empty", "-m", "Build the feature");
+        git("switch", "-c", "release/1.2.x", "main");
+        git("merge", "--no-ff", "feature/fix", "-m", "Create the pull request merge");
+        String built = head();
+        var inputs = finalInputs(built, "release/1.2.x", "1.2.4");
+
+        ciEnvironment = githubPush("release/1.2.x", built);
+        assertVersion("1.2.4-rc.1");
+        assertProposal("1.2.4");
+        var before = sourceSnapshot();
+        assertEquals("1.2.4/1.2.4", versionRunner("buildFinal", inputs).build().getOutput().trim());
+        assertSourceSnapshot(before);
+
+        ciEnvironment = githubPullRequest("42", "main", "feature/fix", built);
+        String expected = "1.3.0-dev.pr.42+" + built;
+        assertVersion(expected);
+        assertFinalBuildFailure("Pull request builds are development-only", inputs);
+        var runner = cachedVersionRunner("canRelease");
+        assertCachedPullRequestReleaseFailure(runner, "Configuration cache entry stored.");
+        assertCachedPullRequestReleaseFailure(runner, "Reusing configuration cache.");
+
+        var changed = new HashMap<>(runner.getEnvironment());
+        changed.put("GITHUB_REF", "refs/pull/43/merge");
+        assertCachedPullRequestReleaseFailure(runner.withEnvironment(changed), "Configuration cache entry stored.");
+    }
+
+    @Test
+    void preservesThePullRequestIdentityWithAnExactTagAndDirtiness() throws Exception {
+        initialize("main", FINAL_BUILD_ADAPTER);
+        annotate("v1.2.3");
+        git("branch", "release/1.2.x");
+        git("update-ref", "refs/remotes/upstream/main", head());
+        git("switch", "-c", "feature/fix");
+        git("commit", "--allow-empty", "-m", "Build the feature");
+        git("switch", "release/1.2.x");
+        git("merge", "--no-ff", "feature/fix", "-m", "Create the pull request merge");
+        String built = head();
+        annotate("v1.2.4");
+        ciEnvironment = githubPush("release/1.2.x", built);
+        assertVersion("1.2.4");
+
+        var pullRequest = githubPullRequest("42", "main", "feature/fix", built);
+        ciEnvironment = pullRequest;
+        assertVersion("1.3.0-dev.pr.42+" + built);
+        assertPreflightFailure("Pull request builds are development-only");
+        assertFinalBuildFailure("Pull request builds are development-only", finalInputs(built, "release/1.2.x", "1.2.4"));
+        Files.writeString(projectDirectory.resolve("notes.txt"), "untracked change");
+        assertVersion("1.3.0-dev.pr.42.uncommitted+" + built);
+
+        git("tag", "stage/1.2.4/candidate");
+        assertVersionFailure("stage/1.2.4/candidate", "annotated");
+        git("tag", "-d", "stage/1.2.4/candidate", "v1.2.4");
+        annotate("v1.2.2");
+        assertVersionFailure("v1.2.2", "moves the active core backward");
+        git("tag", "-d", "v1.2.2");
+        annotate("v2.0.0");
+        ciEnvironment = githubPush("release/1.2.x", built);
+        assertVersionFailure("v2.0.0", "does not match release line 'release/1.2.x'");
+        ciEnvironment = pullRequest;
+        assertVersionFailure("v2.0.0", "does not match release line 'release/1.2.x'");
+        git("tag", "-d", "v2.0.0");
+        annotate("stage/1.2.5/bump");
+        assertVersion("1.3.0-dev.pr.42.uncommitted+" + built);
+    }
+
+    private void assertCachedPullRequestReleaseFailure(GradleRunner runner, String cacheMessage) throws IOException {
+        String output = taskFailureOutput(runner);
+        assertTrue(output.contains("Pull request builds are development-only"), output);
+        assertTrue(output.contains(cacheMessage), output);
+    }
+
+    private void mergeIntoDetachedTarget(String target, String sourceBranch) throws Exception {
+        git("switch", "--detach", target);
+        git("merge", "--no-ff", sourceBranch, "-m", "Create the pull request merge");
+    }
+
+    @Test
     void inheritsTheSameMaintenanceCoreOnNamedAndTrackingOnlyGitHubFeatureCheckouts() throws Exception {
         writeMultiProjectFixture();
         writeApplicationTimeConsumer();
@@ -142,8 +368,8 @@ class ProjectVersionConventionPluginFunctionalTest {
 
     @ParameterizedTest
     @CsvSource(value = {
-        "GITHUB_EVENT_NAME |           | GITHUB_EVENT_NAME=push",
-        "GITHUB_EVENT_NAME | pull_request | Other GitHub events are unsupported",
+        "GITHUB_EVENT_NAME |           | Other GitHub events are unsupported",
+        "GITHUB_EVENT_NAME | pull_request_target | Other GitHub events are unsupported",
         "GITHUB_REF       |             | GITHUB_REF=refs/heads/<branch>",
         "GITHUB_REF       | refs/tags/v1.2.3 | GITHUB_REF=refs/heads/<branch>",
         "GITHUB_REF       | refs/heads/../main | GITHUB_REF must name a literal branch",
@@ -2073,8 +2299,12 @@ class ProjectVersionConventionPluginFunctionalTest {
     }
 
     private String taskFailureOutput(String task, String... properties) throws IOException {
+        return taskFailureOutput(versionRunner(task, properties));
+    }
+
+    private String taskFailureOutput(GradleRunner runner) throws IOException {
         var before = sourceSnapshot();
-        String output = versionRunner(task, properties).buildAndFail().getOutput();
+        String output = runner.buildAndFail().getOutput();
         assertSourceSnapshot(before);
         assertFalse(output.lines().anyMatch(line -> line.matches("[0-9]+[.][0-9]+[.][0-9]+.*")), output);
         return output;
@@ -2159,7 +2389,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         var environment = new HashMap<>(System.getenv());
         // A TestKit checkout must never be treated as the outer CI job's checkout.
         environment.keySet().removeAll(List.of("GITHUB_ACTIONS", "GITHUB_EVENT_NAME",
-            "GITHUB_REF", "GITHUB_REF_NAME", "GITHUB_SHA"));
+            "GITHUB_REF", "GITHUB_REF_NAME", "GITHUB_SHA", "GITHUB_BASE_REF", "GITHUB_HEAD_REF"));
         return environment;
     }
 
@@ -2170,6 +2400,12 @@ class ProjectVersionConventionPluginFunctionalTest {
     private Map<String, String> githubPush(String branch, String sha) {
         return Map.of("GITHUB_ACTIONS", "true", "GITHUB_EVENT_NAME", "push",
             "GITHUB_REF", "refs/heads/" + branch, "GITHUB_REF_NAME", branch, "GITHUB_SHA", sha);
+    }
+
+    private Map<String, String> githubPullRequest(String id, String target, String source, String sha) {
+        return Map.of("GITHUB_ACTIONS", "true", "GITHUB_EVENT_NAME", "pull_request",
+            "GITHUB_REF", "refs/pull/" + id + "/merge", "GITHUB_SHA", sha,
+            "GITHUB_BASE_REF", target, "GITHUB_HEAD_REF", source);
     }
 
     private GradleRunner cachedVersionRunner(String task, String... properties) {

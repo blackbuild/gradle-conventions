@@ -67,10 +67,15 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         List<VersionHistory.GitTag> tags = observeTags(project);
         VersionHistory history = new VersionHistory(path, tags, primaryBranch);
         boolean tagged = history.hasExactRelease();
-        OrdinaryBuildContext ciContext = CiBuildContext.resolve(project, head, primaryBranch, tagged);
+        BuildContext ciContext = CiBuildContext.resolve(project, head, primaryBranch, tagged);
+        var pullRequest = ciContext == null ? null : ciContext.pullRequestMerge();
         String branch = ciContext == null ? checkoutBranch(project, head, tagged) : ciContext.logicalBranch();
         String cleanVersion;
-        if (branch == null || isLine(branch, primaryBranch)) {
+        if (pullRequest != null) {
+            var targetHistory = new VersionHistory(pullRequest.testedTargetHistory(), tags, primaryBranch);
+            String core = history.pullRequestCore(targetHistory, branch, ciContext.physicalBranch());
+            cleanVersion = core + "-dev.pr." + pullRequest.id() + "+" + head;
+        } else if (branch == null || isLine(branch, primaryBranch)) {
             if (ciContext == null && branch != null && branch.equals(primaryBranch) && !tagged) {
                 requireDirectPrimaryBranch(project, primaryBranch);
             }
@@ -165,8 +170,9 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
     }
 
     private Action<Task> releaseCheck(Project project, VersionHistory history, String branch, String head,
-                                      VersionPolicy policy, String primaryBranch, OrdinaryBuildContext ciContext) {
+                                      VersionPolicy policy, String primaryBranch, BuildContext ciContext) {
         try {
+            requireOrdinaryReleaseContext(ciContext);
             String line = branch == null ? checkoutBranch(project, head, false) : branch;
             if (line == null) {
                 throw new GradleException("canRelease requires a branch context. Set referenceBranch to a local " + primaryBranch
@@ -191,8 +197,9 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
     }
 
     private String selectFinal(Project project, VersionPolicy policy, String commit, String line,
-                               String expectedVersion, String primaryBranch, OrdinaryBuildContext ciContext) {
+                               String expectedVersion, String primaryBranch, BuildContext ciContext) {
         try {
+            requireOrdinaryReleaseContext(ciContext);
             if (line == null || !isLine(line, primaryBranch)) {
                 throw new GradleException("Supply the expected " + primaryBranch + " or release/<major>.<minor>.x branch.");
             }
@@ -242,6 +249,12 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
         }
     }
 
+    private void requireOrdinaryReleaseContext(BuildContext context) {
+        if (context != null && context.pullRequestMerge() != null) {
+            throw new GradleException("Pull request builds are development-only.");
+        }
+    }
+
     private GradleException checkoutChanged() {
         return new GradleException("HEAD or its branch changed during final preflight. "
             + "Restore the intended checkout and rerun the build.");
@@ -281,7 +294,7 @@ public final class ProjectVersionConventionPlugin implements Plugin<Project> {
 
     private String featureVersion(Project project, String branch, String head, List<String> firstParentPath,
                                   List<VersionHistory.GitTag> tags, VersionHistory checkoutHistory, String primaryBranch,
-                                  OrdinaryBuildContext ciContext) {
+                                  BuildContext ciContext) {
         Collection<String> branches = ciContext == null
             ? localLineBranches(project, primaryBranch) : ciContext.refs().keySet();
         String normalizedBranch = normalizeBranch(branch);
