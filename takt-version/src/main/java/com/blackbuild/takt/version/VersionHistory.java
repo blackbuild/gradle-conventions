@@ -246,13 +246,16 @@ final class VersionHistory {
         return forkState.core().toString();
     }
 
-    String pullRequestCore(VersionHistory testedTarget, String line) {
-        if (hasExactRelease()) {
-            // A tag on the merge can belong to a different line from the tested target.
+    String pullRequestCore(VersionHistory testedTarget, String line, String physicalBranch) {
+        if (events.containsKey(tip) && physicalBranch != null && isLine(physicalBranch, primaryBranch)) {
+            // Validate tags on a named lifecycle checkout using that line's rules.
+            branchState(physicalBranch, false);
+        } else if (hasExactRelease()) {
             validateBranchIndependentTransitions();
-            return testedTarget.branchState(line, true).core().toString();
+        } else {
+            return inheritedCore(testedTarget, line);
         }
-        return inheritedCore(testedTarget, line);
+        return testedTarget.branchState(line, true).core().toString();
     }
 
     private State branchState(String line, boolean requireAnchor) {

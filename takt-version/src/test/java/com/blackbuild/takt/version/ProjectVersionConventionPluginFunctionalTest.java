@@ -260,7 +260,8 @@ class ProjectVersionConventionPluginFunctionalTest {
         ciEnvironment = githubPush("release/1.2.x", built);
         assertVersion("1.2.4");
 
-        ciEnvironment = githubPullRequest("42", "main", "feature/fix", built);
+        var pullRequest = githubPullRequest("42", "main", "feature/fix", built);
+        ciEnvironment = pullRequest;
         assertVersion("1.3.0-dev.pr.42+" + built);
         assertPreflightFailure("Pull request builds are development-only");
         assertFinalBuildFailure("Pull request builds are development-only", finalInputs(built, "release/1.2.x", "1.2.4"));
@@ -272,6 +273,15 @@ class ProjectVersionConventionPluginFunctionalTest {
         git("tag", "-d", "stage/1.2.4/candidate", "v1.2.4");
         annotate("v1.2.2");
         assertVersionFailure("v1.2.2", "moves the active core backward");
+        git("tag", "-d", "v1.2.2");
+        annotate("v2.0.0");
+        ciEnvironment = githubPush("release/1.2.x", built);
+        assertVersionFailure("v2.0.0", "does not match release line 'release/1.2.x'");
+        ciEnvironment = pullRequest;
+        assertVersionFailure("v2.0.0", "does not match release line 'release/1.2.x'");
+        git("tag", "-d", "v2.0.0");
+        annotate("stage/1.2.5/bump");
+        assertVersion("1.3.0-dev.pr.42.uncommitted+" + built);
     }
 
     private void assertCachedPullRequestReleaseFailure(GradleRunner runner, String cacheMessage) throws IOException {
