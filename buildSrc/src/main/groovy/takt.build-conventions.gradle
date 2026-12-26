@@ -11,7 +11,9 @@ def sourceRepository = "https://github.com/blackbuild/takt"
 def licenseFile = layout.settingsDirectory.file("LICENSE")
 
 group = "com.blackbuild.takt"
-version = releaseVersion ?: "${releaseCore}-SNAPSHOT"
+if (releaseVersion != null) {
+    version = releaseVersion
+}
 
 pluginManager.withPlugin("java") {
     def java17 = JavaLanguageVersion.of(17)
