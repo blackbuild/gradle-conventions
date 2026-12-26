@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -65,7 +66,256 @@ class ProjectVersionConventionPluginFunctionalTest {
     Path toolsDirectory;
 
     private ServerSocket origin;
-    private Map<String, String> auditedEnvironment;
+    private boolean gitAudited;
+    private Map<String, String> ciEnvironment = Map.of();
+
+    @Test
+    void inheritsTheSameMaintenanceCoreOnNamedAndTrackingOnlyGitHubFeatureCheckouts() throws Exception {
+        writeMultiProjectFixture();
+        writeApplicationTimeConsumer();
+        initializeRepository("main");
+        annotate("v1.2.3");
+        git("branch", "release/1.2.x");
+        git("commit", "--allow-empty", "-m", "Advance primary");
+        git("switch", "release/1.2.x");
+        git("commit", "--allow-empty", "-m", "Advance maintenance");
+        git("switch", "-c", "feature/fix");
+        git("commit", "--allow-empty", "-m", "Build the feature");
+        String built = head();
+        String expected = "1.2.4-dev.feature-fix.1+" + built;
+        assertApplicationTimeVersion(expected);
+
+        git("update-ref", "refs/remotes/upstream/main", "main");
+        git("update-ref", "refs/remotes/upstream/release/1.2.x", "release/1.2.x");
+        git("update-ref", "refs/remotes/upstream/feature/fix", built);
+        ciEnvironment = githubPush("feature/fix", built);
+        assertApplicationTimeVersion(expected);
+        git("switch", "--detach");
+        git("branch", "-D", "main", "release/1.2.x", "feature/fix");
+        assertApplicationTimeVersion(expected);
+        assertPreflightFailure("development-only");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"integration/trunk", "release/1.2.x"})
+    void agreesOnNamedAndTrackingOnlyGitHubLineVersions(String branch) throws Exception {
+        initialize(branch, """
+            def expected = providers.gradleProperty('expectedCiVersion').get()
+            assert version.toString() == expected
+            assert project(':child').version.toString() == expected
+            """);
+        annotate("v1.2.3");
+        git("commit", "--allow-empty", "-m", "Advance the line");
+        String built = head();
+        String expected = branch.startsWith("release/") ? "1.2.4-rc.1" : "1.3.0-dev.1+" + built;
+        ciEnvironment = githubPush(branch, built);
+        git("update-ref", "refs/remotes/upstream/" + branch, built);
+        git("update-ref", "refs/remotes/mirror/" + branch, built);
+        git("symbolic-ref", "refs/remotes/alias/" + branch, "refs/remotes/upstream/" + branch);
+        assertVersion(expected, "-Ptakt.version.ci=github", "-Ptakt.version.primaryBranch=integration/trunk",
+            "-PexpectedCiVersion=" + expected);
+
+        git("switch", "--detach");
+        git("branch", "-D", branch);
+        assertVersion(expected, "-Ptakt.version.primaryBranch=integration/trunk", "-PreferenceBranch=" + branch,
+            "-PexpectedCiVersion=" + expected);
+    }
+
+    @Test
+    void keepsGitOnlyCalculationWithoutASignatureOrWithCiOff() throws Exception {
+        initialize("main");
+        String built = head();
+        git("switch", "--detach");
+        ciEnvironment = Map.of("CI", "true", "GITHUB_REF", "refs/heads/another");
+        assertVersion("0.1.0-dev.1+" + built, "-PreferenceBranch=main");
+        assertVersionFailure("takt.version.ci", "off, auto, or github", "-Ptakt.version.ci=jenkins");
+        assertVersionFailure("explicit github mode", "GITHUB_ACTIONS=true", "-Ptakt.version.ci=github");
+
+        ciEnvironment = githubPush("another", "deadbeef");
+        assertVersion("0.1.0-dev.1+" + built, "-PreferenceBranch=main", "-Ptakt.version.ci=off");
+        annotate("stage/2.0.0/candidate");
+        annotate("v2.0.0-rc.0");
+        assertVersion("2.0.0-rc.0", "-Ptakt.version.ci=off");
+        ciEnvironment = Map.of();
+        assertVersion("2.0.0-rc.0");
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {
+        "GITHUB_EVENT_NAME |           | GITHUB_EVENT_NAME=push",
+        "GITHUB_EVENT_NAME | pull_request | Other GitHub events are unsupported",
+        "GITHUB_REF       |             | GITHUB_REF=refs/heads/<branch>",
+        "GITHUB_REF       | refs/tags/v1.2.3 | GITHUB_REF=refs/heads/<branch>",
+        "GITHUB_REF       | refs/heads/../main | GITHUB_REF must name a literal branch",
+        "GITHUB_REF_NAME  |             | GITHUB_REF_NAME must match",
+        "GITHUB_REF_NAME  | feature/another | GITHUB_REF_NAME must match",
+        "GITHUB_SHA       |             | GITHUB_SHA must match the full checkout HEAD SHA",
+        "GITHUB_SHA       | deadbeef    | GITHUB_SHA must match the full checkout HEAD SHA"
+    }, delimiter = '|')
+    void rejectsMissingOrContradictoryGitHubEventFacts(String name, String value, String diagnosis) throws Exception {
+        initialize("main");
+        var environment = new HashMap<>(githubPush("main", head()));
+        if (value == null) {
+            environment.remove(name);
+        } else {
+            environment.put(name, value);
+        }
+        ciEnvironment = environment;
+        assertVersionFailure("GitHub build context", diagnosis);
+    }
+
+    @Test
+    void treatsPhysicalCheckoutAndReferenceBranchAsAssertions() throws Exception {
+        initialize("main");
+        String built = head();
+        git("update-ref", "refs/remotes/upstream/feature/other", built);
+        ciEnvironment = githubPush("feature/other", built);
+        assertVersionFailure("feature/other", "conflicts with checked-out branch 'main'");
+
+        ciEnvironment = githubPush("main", built);
+        assertVersionFailure("referenceBranch", "must match the GitHub branch 'main'", "-PreferenceBranch=feature/other");
+        git("switch", "--detach");
+        ciEnvironment = githubPush("feature/other", built);
+        assertVersionFailure("referenceBranch", "must match the GitHub branch 'feature/other'", "-PreferenceBranch=main");
+    }
+
+    @Test
+    void requiresDirectMatchingTrackingEvidenceForADetachedGitHubBranch() throws Exception {
+        initialize("main");
+        String built = head();
+        git("switch", "--detach");
+        ciEnvironment = githubPush("main", built);
+        git("update-ref", "refs/remotes/upstream/team/main", built);
+        git("symbolic-ref", "refs/remotes/upstream/main", "refs/heads/main");
+        assertVersionFailure("GitHub build context", "no direct remote-tracking ref for branch 'main'");
+
+        git("symbolic-ref", "--delete", "refs/remotes/upstream/main");
+        git("update-ref", "refs/remotes/upstream/main", "HEAD^{tree}");
+        assertVersionFailure("refs/remotes/upstream/main", "must point directly to a commit");
+        git("update-ref", "refs/remotes/upstream/main", built);
+        assertVersion("0.1.0-dev.1+" + built);
+
+        String advanced = git("commit-tree", "HEAD^{tree}", "-p", built, "-m", "Tracking branch advances").trim();
+        git("update-ref", "refs/remotes/mirror/main", advanced);
+        assertVersionFailure("GitHub build context", "conflicting ref tips for branch 'main'");
+        git("update-ref", "refs/remotes/upstream/main", advanced);
+        assertVersionFailure("GitHub build context", "conflicting ref tips for branch 'main'");
+        git("branch", "-D", "main");
+        assertVersion("0.1.0-dev.1+" + built);
+    }
+
+    @Test
+    void rejectsAHeadReachableOnlyThroughATrackingLinesSecondParent() throws Exception {
+        initialize("main");
+        git("switch", "-c", "side");
+        git("commit", "--allow-empty", "-m", "Side commit");
+        String built = head();
+        git("switch", "main");
+        git("merge", "--no-ff", "side", "-m", "Merge side history into main");
+        git("update-ref", "refs/remotes/upstream/main", head());
+        git("switch", "--detach", built);
+        ciEnvironment = githubPush("main", built);
+        assertVersionFailure("first-parent history", "tracking ref for branch 'main'");
+    }
+
+    @Test
+    void requiresAnUnambiguousGitHubFeatureForkAcrossTheResolvedLifecycleLines() throws Exception {
+        initialize("main");
+        git("update-ref", "refs/remotes/upstream/release/1.2.x", head());
+        git("switch", "--detach");
+        git("branch", "-D", "main");
+        git("commit", "--allow-empty", "-m", "Build the feature");
+        String built = head();
+        git("update-ref", "refs/remotes/upstream/feature/fork", built);
+        ciEnvironment = githubPush("feature/fork", built);
+        assertVersionFailure("GitHub build context", "no direct lifecycle ref for primary branch 'main'");
+
+        git("update-ref", "refs/remotes/upstream/main", "HEAD^");
+        assertVersionFailure("feature/fork", "multiple equally near validated main or release line fork points");
+    }
+
+    @Test
+    void appliesReleaseChecksToDetachedGitHubOrdinaryBuildsWhileFinalSelectionRequiresNamedCheckout() throws Exception {
+        initialize("main", FINAL_BUILD_ADAPTER);
+        String built = head();
+        ciEnvironment = githubPush("main", built);
+        git("update-ref", "refs/remotes/upstream/main", built);
+        annotate("stage/2.0.0/candidate");
+        annotate("v2.0.0-rc.0");
+        var inputs = finalInputs(built, "main", "2.0.0");
+        assertProposal("2.0.0");
+        assertEquals("2.0.0/2.0.0", versionRunner("buildFinal", inputs).build().getOutput().trim());
+
+        git("switch", "--detach");
+        git("branch", "-D", "main");
+        assertVersion("2.0.0-rc.0");
+        assertProposal("2.0.0");
+        assertFinalBuildFailure("Check out the named release line", inputs);
+        assertPreflightFailure("Use final, milestone, or candidate", "-Pversion.stage=preview");
+        assertPreflightFailure("Cannot propose a milestone release in the active candidate stage", "-Pversion.stage=milestone");
+        assertPreflightFailure("Local tag 'v2.0.0-rc.0' already exists", "-Pversion.stage=candidate");
+
+        Path untracked = projectDirectory.resolve("notes.txt");
+        Files.writeString(untracked, "untracked change");
+        assertVersion("2.0.0-dev.uncommitted+" + built);
+        assertPreflightFailure("dirty Git worktree");
+        Files.delete(untracked);
+        git("tag", "-d", "v2.0.0-rc.0");
+        assertPreflightFailure("requires annotated tag 'v2.0.0-rc.0'");
+        git("update-ref", "-d", "refs/remotes/upstream/main");
+        assertPreflightFailure("no direct remote-tracking ref for branch 'main'");
+    }
+
+    @Test
+    void reusesGitHubConfigurationUntilSelectedEnvironmentOrGitEvidenceChanges() throws Exception {
+        initialize("main");
+        String first = head();
+        git("update-ref", "refs/remotes/upstream/main", first);
+        git("switch", "--detach");
+        git("branch", "-D", "main");
+        ciEnvironment = githubPush("main", first);
+        GradleRunner runner = cachedVersionRunner("printVersion");
+        String initial = "0.1.0-dev.1+" + first;
+        assertCachedOutput(runner, "Configuration cache entry stored.", initial);
+        assertCachedOutput(runner, "Reusing configuration cache.", initial);
+
+        var environment = new HashMap<>(runner.getEnvironment());
+        environment.put("CI_COMMIT_BRANCH", "unselected-provider-branch");
+        assertCachedOutput(runner.withEnvironment(environment), "Reusing configuration cache.", initial);
+        environment.remove("GITHUB_ACTIONS");
+        assertCacheRejected(runner.withEnvironment(environment), "Cannot calculate project version from a detached HEAD");
+        environment.put("GITHUB_ACTIONS", "true");
+        environment.put("GITHUB_REF_NAME", "another");
+        assertCacheRejected(runner.withEnvironment(environment), "GITHUB_REF_NAME must match");
+        environment.put("GITHUB_REF_NAME", "main");
+        runner.withEnvironment(environment);
+
+        git("commit", "--allow-empty", "-m", "Advance detached HEAD");
+        assertCacheRejected(runner, "GITHUB_SHA must match");
+        String second = head();
+        environment.put("GITHUB_SHA", second);
+        git("update-ref", "refs/remotes/upstream/main", second);
+        String next = "0.1.0-dev.2+" + second;
+        assertCachedOutput(runner.withEnvironment(environment), "Configuration cache entry stored.", next);
+
+        git("update-ref", "refs/remotes/upstream/main", first);
+        assertCacheRejected(runner, "first-parent history of the tracking ref");
+        String later = git("commit-tree", "HEAD^{tree}", "-p", second, "-m", "Tracking branch advances").trim();
+        git("update-ref", "refs/remotes/upstream/main", later);
+        assertCachedOutput(runner, "Configuration cache entry stored.", next);
+        annotate("stage/2.0.0/candidate");
+        assertCachedOutput(runner, "Configuration cache entry stored.", "2.0.0-rc.0");
+        Files.writeString(projectDirectory.resolve("notes.txt"), "untracked change");
+        assertCachedOutput(runner, "Configuration cache entry stored.", "2.0.0-dev.uncommitted+" + second);
+    }
+
+    private void assertCacheRejected(GradleRunner runner, String diagnostic) throws IOException {
+        var before = sourceSnapshot();
+        String output = runner.buildAndFail().getOutput();
+        assertTrue(output.contains(diagnostic), output);
+        assertFalse(output.contains("Reusing configuration cache."), output);
+        assertSourceSnapshot(before);
+    }
 
     @Test
     void resolvesTheVersionPluginThroughItsGeneratedMarker() throws Exception {
@@ -89,7 +339,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         annotate("stage/2.0.0/candidate");
         annotate("v2.0.0-rc.0");
 
-        var runner = GradleRunner.create().withProjectDir(projectDirectory.toFile())
+        var runner = fixtureRunner()
             .withArguments("showProjectVersions", "printVersion", "--offline", "--quiet");
         String marker = "com.blackbuild.takt.version.gradle.plugin";
         String implementationPath = "com/blackbuild/takt/takt-version/" + version;
@@ -211,7 +461,7 @@ class ProjectVersionConventionPluginFunctionalTest {
             """);
         initializeRepository("main");
 
-        String output = GradleRunner.create().withProjectDir(projectDirectory.toFile()).withPluginClasspath()
+        String output = fixtureRunner().withPluginClasspath()
             .withArguments("help", "--offline", "--quiet").buildAndFail().getOutput();
         assertTrue(output.contains("Apply 'com.blackbuild.takt.version' to the root project only. "
             + "It was applied to ':child'."), output);
@@ -250,7 +500,7 @@ class ProjectVersionConventionPluginFunctionalTest {
         initializeRepository("main");
         annotate("stage/2.0.0/candidate");
 
-        String output = GradleRunner.create().withProjectDir(projectDirectory.toFile()).withPluginClasspath()
+        String output = fixtureRunner().withPluginClasspath()
             .withArguments("help", "--offline", "--quiet").buildAndFail().getOutput();
         assertTrue(output.contains("'com.blackbuild.takt.version' cannot be used with Nebula Release "
             + expectedNebulaIds + " applied to project '" + projectPath + "'."), output);
@@ -805,6 +1055,8 @@ class ProjectVersionConventionPluginFunctionalTest {
         );
         assertTrue(result.getOutput().contains("Fetch complete history before running Gradle"), result.getOutput());
         assertTrue(result.getOutput().contains("fetch-depth: 0"), result.getOutput());
+        ciEnvironment = githubPush("main", git("rev-parse", "HEAD").trim());
+        assertVersionFailure("shallow Git repository", "Fetch complete history");
     }
 
     @Test
@@ -1797,7 +2049,7 @@ class ProjectVersionConventionPluginFunctionalTest {
                 });
             }
         }
-        if (auditedEnvironment != null) {
+        if (gitAudited) {
             String calls = Files.readString(toolsDirectory.resolve("calls"));
             assertFalse(calls.isBlank(), "Expected the Git audit shim to observe the build");
             assertFalse(calls.contains("REJECTED "), calls);
@@ -1888,17 +2140,36 @@ class ProjectVersionConventionPluginFunctionalTest {
     private GradleRunner versionRunner(String task, String... properties) {
         var arguments = new ArrayList<>(List.of(task, "--offline", "--quiet"));
         arguments.addAll(List.of(properties));
-        if (auditedEnvironment == null && toolsDirectory.getFileSystem().supportedFileAttributeViews().contains("posix")) {
-            auditedEnvironment = new HashMap<>(System.getenv());
-            auditedEnvironment.put("VERSION_FIXTURE_GIT_CALLS", toolsDirectory.resolve("calls").toString());
-            auditedEnvironment.put(CREDENTIAL_NAME, CREDENTIAL_VALUE);
+        var environment = fixtureEnvironment();
+        environment.putAll(ciEnvironment);
+        gitAudited = toolsDirectory.getFileSystem().supportedFileAttributeViews().contains("posix");
+        if (gitAudited) {
+            environment.put("VERSION_FIXTURE_GIT_CALLS", toolsDirectory.resolve("calls").toString());
+            environment.put(CREDENTIAL_NAME, CREDENTIAL_VALUE);
         }
-        GradleRunner runner = GradleRunner.create().withProjectDir(projectDirectory.toFile())
+        GradleRunner runner = GradleRunner.create().withProjectDir(projectDirectory.toFile()).withEnvironment(environment)
             .withPluginClasspath().withArguments(arguments);
-        if (auditedEnvironment != null) {
-            runner.withEnvironment(auditedEnvironment).withTestKitDir(auditTestKitDirectory.toFile());
+        if (gitAudited) {
+            runner.withTestKitDir(auditTestKitDirectory.toFile());
         }
         return runner;
+    }
+
+    private Map<String, String> fixtureEnvironment() {
+        var environment = new HashMap<>(System.getenv());
+        // A TestKit checkout must never be treated as the outer CI job's checkout.
+        environment.keySet().removeAll(List.of("GITHUB_ACTIONS", "GITHUB_EVENT_NAME",
+            "GITHUB_REF", "GITHUB_REF_NAME", "GITHUB_SHA"));
+        return environment;
+    }
+
+    private GradleRunner fixtureRunner() {
+        return GradleRunner.create().withProjectDir(projectDirectory.toFile()).withEnvironment(fixtureEnvironment());
+    }
+
+    private Map<String, String> githubPush(String branch, String sha) {
+        return Map.of("GITHUB_ACTIONS", "true", "GITHUB_EVENT_NAME", "push",
+            "GITHUB_REF", "refs/heads/" + branch, "GITHUB_REF_NAME", branch, "GITHUB_SHA", sha);
     }
 
     private GradleRunner cachedVersionRunner(String task, String... properties) {
