@@ -74,16 +74,15 @@ selected final version reads it after the adapter calls `versionPolicy.buildFina
 An explicit value must be a case-sensitive literal local-branch short name, such as `master` or
 `integration/trunk`. Blank values, whitespace, full refs, revision expressions, globs, and
 `release/<major>.<minor>.x` names fail during configuration with a diagnostic naming the property.
-When branch-derived calculation or release preflight needs that primary line, Takt additionally requires
+In Git-only mode, when branch-derived calculation or release preflight needs that primary line, Takt requires
 the corresponding direct local branch ref under `refs/heads/`; a symbolic alias, tag, or remote-tracking
 ref cannot satisfy it. Otherwise, such as for an exact annotated detached rebuild, only the property's
 syntax is required. When the property is omitted, the default keeps the existing behavior, including
 maintenance builds with only their maintenance ref available locally.
 
 The selected branch has the primary lifecycle, including the primary RC policy (`requireMainRc`).
-Feature inheritance considers that branch and the eligible local maintenance refs. Named checkouts
-still use the actual checked-out branch. A detached checkout supplies its context separately through
-`referenceBranch` when required.
+Feature inheritance considers that branch and the eligible maintenance refs. The
+[checkout context](#checkout-context-and-gradle-surface) determines which refs can supply that evidence.
 
 ## Tag grammar and timing
 
@@ -185,7 +184,7 @@ When several tags represent stages of the same core, final wins over RC, and RC 
 or different numbers for the same stage at HEAD fail with the tag names. Exact identities come from eligible
 annotated release tags.
 
-With no eligible release tag, a named checkout uses its checked-out branch. A detached checkout requires
+In Git-only mode with no eligible release tag, a named checkout uses its checked-out branch. A detached checkout requires
 `-PreferenceBranch=<branch>`. The named local branch must have HEAD on its first-parent history. Reject a
 conflicting `referenceBranch` on a named checkout. At an untagged pre-final cut, the same SHA can rebuild as
 `1.5.0-dev.0+SHA` with `referenceBranch=main` or `1.4.0-rc.2` with `referenceBranch=release/1.4.x`.
@@ -193,6 +192,25 @@ conflicting `referenceBranch` on a named checkout. At an untagged pre-final cut,
 For example, A has a `stage/1.4.0/candidate` anchor and both `v1.4.0-rc.0` and `v1.4.0`. Both a named
 `main` build and a detached build of A report `1.4.0`. The first untagged first-parent successor on `main`
 reports `1.5.0-dev.1+SHA`.
+
+### GitHub branch pushes
+
+`takt.version.ci=auto` is the default. It selects the GitHub reader when `GITHUB_ACTIONS=true` and otherwise
+uses Git-only mode. Set `takt.version.ci=github` to require GitHub context or `takt.version.ci=off` to use
+Git-only mode regardless of the environment.
+
+The GitHub reader accepts `GITHUB_EVENT_NAME=push` with `GITHUB_REF=refs/heads/<branch>`. Its branch must
+match `GITHUB_REF_NAME`, any named checkout and any supplied `referenceBranch`. `GITHUB_SHA` must match
+the full actual HEAD SHA. Tag pushes, pull requests and other events fail validation in this reader.
+
+A detached checkout needs a direct local tracking ref `refs/remotes/<remote>/<branch>` whose first-parent
+history contains HEAD. Feature inheritance can use direct primary and maintenance refs under
+`refs/heads/` or `refs/remotes/`. A local ref and matching tracking refs must agree on their tip.
+Matching refs from several remotes are valid when they point to the same commit. Symbolic aliases
+provide no evidence. Takt reads refs already present in the checkout. The adapter supplies the required
+refs, complete history and lifecycle tags.
+
+### Dirty checkouts
 
 Tracked changes, including staged changes, and new unignored files mark the ordinary build identity.
 For an ordinary development version, insert `.uncommitted` immediately before `+<full SHA>`.
@@ -229,7 +247,8 @@ covers these project plugin IDs. Nebula's experimental settings plugin is outsid
 
 `canRelease` evaluates the branch lifecycle independently of tag precedence for the build identity.
 A named checkout uses its checked-out branch. A detached checkout can supply a validated `referenceBranch`
-for preflight even when a release tag supplies the build version. A tag alone supplies no branch context.
+for Git-only preflight even when a release tag supplies the build version. A validated GitHub branch push
+uses the same logical branch for preflight as for version calculation. A tag alone supplies no branch context.
 
 A milestone or candidate request must match the current stage and proposes the branch-derived stage version
 at HEAD, including its first-parent distance. A final request proposes the active branch core with no stage
