@@ -40,9 +40,10 @@ allow_git() {
         *) return 1 ;;
       esac ;;
     rev-list)
-      [ "$2" = --first-parent ] &&
+      { [ "$#" -eq 4 ] && [ "$2" = --parents ] && [ "$3" = --max-count=1 ] && full_object_id "$4"; } ||
+      { [ "$2" = --first-parent ] &&
         { { [ "$#" -eq 3 ] && full_object_id "$3"; } ||
-          { [ "$#" -eq 4 ] && [ "$4" = -- ] && branch_ref "$3"; }; } ;;
+          { [ "$#" -eq 4 ] && [ "$4" = -- ] && branch_ref "$3"; }; }; } ;;
     symbolic-ref)
       [ "$2" = --quiet ] &&
         { { [ "$#" -eq 3 ] && [ "$3" = HEAD ]; } ||

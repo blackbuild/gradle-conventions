@@ -193,15 +193,15 @@ For example, A has a `stage/1.4.0/candidate` anchor and both `v1.4.0-rc.0` and `
 `main` build and a detached build of A report `1.4.0`. The first untagged first-parent successor on `main`
 reports `1.5.0-dev.1+SHA`.
 
-### GitHub branch pushes
+### GitHub Actions
 
 `takt.version.ci=auto` is the default. It selects the GitHub reader when `GITHUB_ACTIONS=true` and otherwise
 uses Git-only mode. Set `takt.version.ci=github` to require GitHub context or `takt.version.ci=off` to use
 Git-only mode regardless of the environment.
 
-The GitHub reader accepts `GITHUB_EVENT_NAME=push` with `GITHUB_REF=refs/heads/<branch>`. Its branch must
+For `GITHUB_EVENT_NAME=push`, the reader requires `GITHUB_REF=refs/heads/<branch>`. Its branch must
 match `GITHUB_REF_NAME`, any named checkout and any supplied `referenceBranch`. `GITHUB_SHA` must match
-the full actual HEAD SHA. Tag pushes, pull requests and other events fail validation in this reader.
+the full actual HEAD SHA.
 
 A detached checkout needs a direct local tracking ref `refs/remotes/<remote>/<branch>` whose first-parent
 history contains HEAD. Feature inheritance can use direct primary and maintenance refs under
@@ -209,6 +209,23 @@ history contains HEAD. Feature inheritance can use direct primary and maintenanc
 Matching refs from several remotes are valid when they point to the same commit. Symbolic aliases
 provide no evidence. Takt reads refs already present in the checkout. The adapter supplies the required
 refs, complete history and lifecycle tags.
+
+For `GITHUB_EVENT_NAME=pull_request`, use the [GitHub merge checkout](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request).
+The reader requires `GITHUB_REF=refs/pull/<id>/merge` with a positive decimal ID without leading zeros,
+literal branch names in `GITHUB_BASE_REF` and `GITHUB_HEAD_REF`, and `GITHUB_SHA` equal to the full actual
+HEAD SHA. HEAD must have exactly two parents.
+
+The target in `GITHUB_BASE_REF` must be the configured primary branch or a maintenance branch. Any supplied
+`referenceBranch` must match the target. At least one direct target tracking ref must be present in the
+checkout, and any direct refs for the target must agree on their tip. The merge's first parent must be on
+the first-parent history of that tip. The lifecycle core comes from the tested parent, even if the target
+tracking ref has advanced.
+
+The root and subprojects use `<core>-dev.pr.<id>+<full HEAD SHA>`, including on a named checkout or at
+a valid release tag. A dirty checkout adds `.uncommitted` before `+`. Protected tag validation still
+applies. Both `canRelease` and `versionPolicy.buildFinal` reject pull request builds before selecting a
+release version. Tag pushes, source-head PR checkouts, feature-branch PR targets and other GitHub event
+types are unsupported.
 
 ### Dirty checkouts
 
